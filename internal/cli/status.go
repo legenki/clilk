@@ -9,10 +9,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"clilk/internal/browser"
-	"clilk/internal/linker"
-	"clilk/internal/output"
-	"clilk/internal/proc"
+	"github.com/legenki/clilk/internal/browser"
+	"github.com/legenki/clilk/internal/linker"
+	"github.com/legenki/clilk/internal/output"
+	"github.com/legenki/clilk/internal/proc"
 )
 
 func newStatusCmd(opts *rootOptions) *cobra.Command {

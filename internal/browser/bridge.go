@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"clilk/internal/state"
+	"github.com/legenki/clilk/internal/state"
 )
 
 var defaultBiDiEvents = []string{

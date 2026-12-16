@@ -1,4 +1,4 @@
-module clilk
+module github.com/legenki/clilk
 
 go 1.24
 

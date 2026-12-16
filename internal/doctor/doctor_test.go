@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"clilk/internal/config"
-	"clilk/internal/linker"
-	"clilk/internal/state"
+	"github.com/legenki/clilk/internal/config"
+	"github.com/legenki/clilk/internal/linker"
+	"github.com/legenki/clilk/internal/state"
 )
 
 func hasCheck(rep *Report, check, severity string) bool {

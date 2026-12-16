@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"clilk/internal/cli"
+	"github.com/legenki/clilk/internal/cli"
 )
 
 func main() {

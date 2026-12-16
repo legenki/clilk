@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"clilk/internal/browser"
-	"clilk/internal/doctor"
-	"clilk/internal/linker"
+	"github.com/legenki/clilk/internal/browser"
+	"github.com/legenki/clilk/internal/doctor"
+	"github.com/legenki/clilk/internal/linker"
 )
 
 const maxToolRounds = 4

@@ -8,11 +8,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"clilk/internal/agent"
-	"clilk/internal/browser"
-	"clilk/internal/output"
-	"clilk/internal/proc"
-	"clilk/internal/state"
+	"github.com/legenki/clilk/internal/agent"
+	"github.com/legenki/clilk/internal/browser"
+	"github.com/legenki/clilk/internal/output"
+	"github.com/legenki/clilk/internal/proc"
+	"github.com/legenki/clilk/internal/state"
 )
 
 type ctxListItem struct {

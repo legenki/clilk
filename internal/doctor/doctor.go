@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"clilk/internal/browser"
-	"clilk/internal/config"
-	"clilk/internal/gitexclude"
-	"clilk/internal/state"
+	"github.com/legenki/clilk/internal/browser"
+	"github.com/legenki/clilk/internal/config"
+	"github.com/legenki/clilk/internal/gitexclude"
+	"github.com/legenki/clilk/internal/state"
 )
 
 const (

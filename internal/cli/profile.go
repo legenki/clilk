@@ -5,8 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"clilk/internal/linker"
-	"clilk/internal/output"
+	"github.com/legenki/clilk/internal/linker"
+	"github.com/legenki/clilk/internal/output"
 )
 
 func newProfileCmd(opts *rootOptions) *cobra.Command {

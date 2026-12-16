@@ -10,8 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"clilk/internal/agent"
-	"clilk/internal/output"
+	"github.com/legenki/clilk/internal/agent"
+	"github.com/legenki/clilk/internal/output"
 )
 
 // ParseAskArgs supports both:

@@ -11,9 +11,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"clilk/internal/config"
-	"clilk/internal/linker"
-	"clilk/internal/state"
+	"github.com/legenki/clilk/internal/config"
+	"github.com/legenki/clilk/internal/linker"
+	"github.com/legenki/clilk/internal/state"
 )
 
 func TestAttachDoesNotPersistSecretKey(t *testing.T) {

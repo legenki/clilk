@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"clilk/internal/mcp"
-	"clilk/internal/output"
+	"github.com/legenki/clilk/internal/mcp"
+	"github.com/legenki/clilk/internal/output"
 )
 
 func newMCPCmd(opts *rootOptions) *cobra.Command {

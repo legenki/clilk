@@ -5,8 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"clilk/internal/doctor"
-	"clilk/internal/output"
+	"github.com/legenki/clilk/internal/doctor"
+	"github.com/legenki/clilk/internal/output"
 )
 
 func newDoctorCmd(opts *rootOptions) *cobra.Command {

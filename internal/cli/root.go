@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"clilk/internal/output"
+	"github.com/legenki/clilk/internal/output"
 )
 
 var Version = "0.1.0-dev"

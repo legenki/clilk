@@ -11,8 +11,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"clilk/internal/browser"
-	"clilk/internal/output"
+	"github.com/legenki/clilk/internal/browser"
+	"github.com/legenki/clilk/internal/output"
 )
 
 func newPageCmd(opts *rootOptions) *cobra.Command {

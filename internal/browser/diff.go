@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"clilk/internal/state"
+	"github.com/legenki/clilk/internal/state"
 )
 
 const DefaultDiffThreshold = 8

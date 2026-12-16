@@ -18,12 +18,12 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"clilk/internal/browser"
-	"clilk/internal/doctor"
-	"clilk/internal/linker"
-	"clilk/internal/output"
-	"clilk/internal/proc"
-	"clilk/internal/state"
+	"github.com/legenki/clilk/internal/browser"
+	"github.com/legenki/clilk/internal/doctor"
+	"github.com/legenki/clilk/internal/linker"
+	"github.com/legenki/clilk/internal/output"
+	"github.com/legenki/clilk/internal/proc"
+	"github.com/legenki/clilk/internal/state"
 )
 
 func runCLI(t *testing.T, dir string, args ...string) (string, string, error) {

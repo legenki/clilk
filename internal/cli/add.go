@@ -5,8 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"clilk/internal/config"
-	"clilk/internal/output"
+	"github.com/legenki/clilk/internal/config"
+	"github.com/legenki/clilk/internal/output"
 )
 
 type addResult struct {

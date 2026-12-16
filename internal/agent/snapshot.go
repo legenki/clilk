@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"time"
 
-	"clilk/internal/browser"
-	"clilk/internal/doctor"
-	"clilk/internal/linker"
-	"clilk/internal/proc"
+	"github.com/legenki/clilk/internal/browser"
+	"github.com/legenki/clilk/internal/doctor"
+	"github.com/legenki/clilk/internal/linker"
+	"github.com/legenki/clilk/internal/proc"
 )
 
 type BrowserSnapshot struct {

@@ -9,8 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"clilk/internal/output"
-	"clilk/internal/proc"
+	"github.com/legenki/clilk/internal/output"
+	"github.com/legenki/clilk/internal/proc"
 )
 
 func newProcCmd(opts *rootOptions) *cobra.Command {

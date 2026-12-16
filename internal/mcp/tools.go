@@ -10,12 +10,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"clilk/internal/browser"
-	"clilk/internal/config"
-	"clilk/internal/doctor"
-	"clilk/internal/linker"
-	"clilk/internal/proc"
-	"clilk/internal/state"
+	"github.com/legenki/clilk/internal/browser"
+	"github.com/legenki/clilk/internal/config"
+	"github.com/legenki/clilk/internal/doctor"
+	"github.com/legenki/clilk/internal/linker"
+	"github.com/legenki/clilk/internal/proc"
+	"github.com/legenki/clilk/internal/state"
 )
 
 func toolDefinitions() []ToolDefinition {

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"clilk/internal/config"
-	"clilk/internal/state"
+	"github.com/legenki/clilk/internal/config"
+	"github.com/legenki/clilk/internal/state"
 )
 
 func setupProject(t *testing.T, profiles map[string]map[string]string) string {
