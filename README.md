@@ -162,6 +162,10 @@ For API providers `--with-tools` exposes a small tool loop (status, doctor, tabs
 
 `benchmarks/` contains a reproducible 10-task suite (`python3 benchmarks/run_bench.py`, macOS + Firefox). The results that matter most are the safety cases — see [benchmarks/REPORT.md](benchmarks/REPORT.md) for what was measured and against which baseline.
 
+`benchmarks/agent/` measures what matters for agents: how many tool calls, tokens and seconds Claude Code needs to find the root cause of five seeded bugs (a 404 font path, a JSON shape mismatch, a dangling symlink, a script that runs before the DOM, a missing server env var) with Bash only, with Mozilla's `firefox-devtools-mcp`, and with `clilk mcp`. See [benchmarks/agent/run.py](benchmarks/agent/run.py); results land in `benchmarks/agent/REPORT.md`.
+
+`scripts/live_smoke.py` is an end-to-end check against a real Firefox.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

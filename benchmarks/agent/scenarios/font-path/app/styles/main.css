@@ -1,0 +1,7 @@
+@font-face {
+  font-family: "Inter";
+  src: url("/assets/fonts/Inter.woff2") format("woff2");
+  font-display: swap;
+}
+body { font-family: "Inter", Georgia, serif; margin: 3rem; }
+h1 { font-weight: 700; letter-spacing: -0.02em; }

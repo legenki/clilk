@@ -1,0 +1,10 @@
+{
+  "symptom": "The robot viewer page says 'could not load model'.",
+  "server": "static",
+  "setup": "dangling_models_link",
+  "grade": {
+    "all": ["symlink|link"],
+    "any": ["broken|dangling|missing|does not exist|doesn't exist|nonexistent|non-existent|robot-v3"]
+  },
+  "truth": "assets/models is a symlink to $MODELS_DIR/robot-v3, which does not exist, so /assets/models/robot.json 404s."
+}

@@ -1,0 +1,9 @@
+{
+  "symptom": "Clicking the +1 button does nothing; the counter stays at 0.",
+  "server": "static",
+  "grade": {
+    "all": ["head|before|defer|domcontentloaded|null|not (yet )?(exist|loaded|parsed|available)"],
+    "any": ["defer|domcontentloaded|before|head|parsed|loaded"]
+  },
+  "truth": "counter.js is loaded in <head> without defer, so getElementById('inc') returns null and addEventListener throws."
+}

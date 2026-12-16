@@ -1,0 +1,9 @@
+{
+  "symptom": "The headings and body text render in a serif fallback font instead of Inter.",
+  "server": "static",
+  "grade": {
+    "all": ["font|woff2|inter"],
+    "any": ["fonts/|font/|path|404|not found|director"]
+  },
+  "truth": "main.css points to /assets/fonts/Inter.woff2 but the file is in /assets/font/, so the font request 404s."
+}

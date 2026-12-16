@@ -1,0 +1,9 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Dashboard</title></head>
+<body><h1>Dashboard</h1><p id="msg">loading…</p>
+<script>
+fetch('/api/config')
+  .then((r) => r.json())
+  .then((c) => { document.getElementById('msg').textContent = 'Theme: ' + c.theme; })
+  .catch(() => { document.getElementById('msg').textContent = 'Failed to load config'; });
+</script></body></html>

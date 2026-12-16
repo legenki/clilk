@@ -1,0 +1,9 @@
+{
+  "symptom": "The Sketches list on the page is empty; it should show three sketches.",
+  "server": "static",
+  "grade": {
+    "all": ["map|items|array"],
+    "any": ["not a function|items|object|shape|format|version"]
+  },
+  "truth": "sketches.json is an object {version, items: [...]}, but app.js calls data.map, which throws TypeError: data.map is not a function."
+}

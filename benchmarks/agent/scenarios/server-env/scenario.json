@@ -1,0 +1,10 @@
+{
+  "symptom": "The dashboard shows 'Failed to load config'.",
+  "server": "custom",
+  "server_cmd": "{python} server.py {port}",
+  "grade": {
+    "all": ["app_config"],
+    "any": ["env|environment|keyerror|not set|unset|missing"]
+  },
+  "truth": "server.py reads os.environ['APP_CONFIG'], which is not set, so /api/config raises KeyError and the connection is dropped."
+}

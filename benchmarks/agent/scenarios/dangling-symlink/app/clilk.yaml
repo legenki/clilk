@@ -1,0 +1,4 @@
+version: 1
+profiles:
+  models:
+    assets/models: ${MODELS_DIR}/robot-v3
