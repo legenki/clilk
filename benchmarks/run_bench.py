@@ -768,48 +768,98 @@ def bench_live_browser_and_agent_tasks(tmp_root: Path):
         srv.server_close()
 
 
+SAFETY_TASKS = {2, 3, 4, 5}
+LIVE_TASKS = {6, 7, 8, 9, 10}
+
+
 def render_report(results: dict) -> str:
     meta = results["meta"]
     tasks = results["tasks"]
+    by_id = {t["id"]: t for t in tasks}
+
+    def row(t, speed_label=""):
+        speed = f" ({t['speedup_x']}× {speed_label})" if t.get("speedup_x") and speed_label else ""
+        return (
+            f"| {t['id']} | {t['name']} | {t.get('baseline_tool', '')} | {t['baseline_median_ms']} ms | "
+            f"{t['clilk_median_ms']} ms{speed} | {t['baseline_commands']} → {t['clilk_commands']} | {t['safety_note']} |"
+        )
+
+    header = [
+        "| # | Task | Baseline | Baseline median | CLILK median | Cmds | Outcome |",
+        "|---:|---|---|---:|---:|---:|---|",
+    ]
+
     lines = [
-        "# CLILK 10-Task Empirical Benchmark Report",
+        "# CLILK Benchmark Report",
         "",
         f"- **Date:** {meta['timestamp']}",
         f"- **Machine:** {meta['machine']} ({meta['os']})",
         f"- **Binary:** `{meta['clilk_bin']}`",
         "",
-        "## Summary Table (Measured Real-World Data)",
+        "## 1. Safety: what plain shell tools get wrong",
         "",
-        "| # | Task | Old Tools (Median) | CLILK (Median) | Cmds (Old → CLILK) | Key Advantage / Safety Verification |",
-        "|---:|---|---:|---:|---:|---|",
+        "These are the results that matter most. Each task sets up a trap that a typical",
+        "shell one-liner falls into and checks the filesystem afterwards.",
+        "",
+        *header,
     ]
-    for t in tasks:
-        speed = f" (**{t['speedup_x']}× faster**)" if t.get("speedup_x") else ""
-        lines.append(
-            f"| {t['id']} | {t['name']} | {t['baseline_median_ms']} ms | {t['clilk_median_ms']} ms{speed} | "
-            f"{t['baseline_commands']} → {t['clilk_commands']} | {t['safety_note']} |"
-        )
+    lines += [row(by_id[i]) for i in sorted(SAFETY_TASKS) if i in by_id]
+    lines += [
+        "",
+        "## 2. Live Firefox loop and agent context",
+        "",
+        "**Read the baseline column.** The speedups for tasks 6 and 8 compare a warm",
+        "BiDi session against launching a cold headless Firefox per check. That shows",
+        "the cost of *not* keeping a browser attached; it is not a comparison with other",
+        "warm-browser tools (Playwright connected to a running browser, Mozilla's",
+        "`firefox-devtools-mcp`, Chrome DevTools MCP), which were not measured.",
+        "",
+        *header,
+    ]
+    lines += [row(by_id[i], "vs cold launch") for i in sorted(LIVE_TASKS) if i in by_id]
+    lines += [
+        "",
+        "## 3. Filesystem timing",
+        "",
+        "Task 1 and the timings in section 1 mostly measure process-spawn overhead:",
+        "one `clilk` call versus several shell commands. Differences of 10–25 ms are",
+        "real but rarely matter to a person or an agent; the command count and the",
+        "outcome column are the useful signal.",
+        "",
+        *header,
+    ]
+    if 1 in by_id:
+        lines.append(row(by_id[1]))
 
     total_base_cmds = sum(t["baseline_commands"] for t in tasks)
     total_clilk_cmds = sum(t["clilk_commands"] for t in tasks)
-    lines.extend([
+    lines += [
         "",
-        f"**Total commands across all 10 tasks:** `{total_base_cmds}` (traditional tools) → **`{total_clilk_cmds}`** (`clilk`, **{round(total_base_cmds / total_clilk_cmds, 1)}× fewer invocations**).",
+        f"Total commands across all {len(tasks)} tasks: `{total_base_cmds}` with traditional tools → `{total_clilk_cmds}` with `clilk`.",
         "",
-        "## Honest Engineering Tradeoffs (Where Traditional Tools Still Win)",
+        "## Where CLILK is slower or not the right tool",
         "",
-        "- **Single throwaway symlink:** A raw `ln -s a b` syscall executes in ~2–3 ms, whereas spawning a Go binary (`clilk`) has a fixed ~8–15 ms process startup overhead. CLILK pulls ahead as soon as you manage multi-link profiles, `.git/info/exclude`, safe conflict/teardown guards, or cross-machine variables.",
-        "- **Static HTTP checks (`curl`):** `curl` is faster (~10 ms) when you only need raw HTTP headers of a static URL without executing JavaScript or loading subresources (CSS/fonts/WebGL). CLILK wins whenever client-side JS, 404 subresources, or rendered canvas frames matter.",
-        "- **Heavy browser test suites:** CLILK intentionally does not replace Playwright for multi-step E2E form/auth test matrices — it optimizes the *warm, interactive single-tab* creative coding and agentic debugging loop.",
+        "- **Task 7** (detecting a 404 font and a console error) takes longer with CLILK than `curl`, because it waits for the page and its subresources to load — but `curl` misses both errors.",
+        "- **Task 10** (on-device triage with Apple `fm`) is slower with CLILK; note that the baseline prompt does not include the live browser console.",
+        "- **A single throwaway symlink:** `ln -s` takes ~2–3 ms; any Go binary has ~8–15 ms startup.",
+        "- **Static HTTP checks:** `curl` is faster when you only need headers and no JavaScript runs.",
+        "- **Multi-step E2E or auth test suites:** use Playwright.",
         "",
-        "## Reproducing This Benchmark",
+        "## Not measured yet",
+        "",
+        "- A warm-browser baseline (Playwright `connect`, `firefox-devtools-mcp`) for tasks 6–8.",
+        "- Agent-level cost: tool calls and tokens an agent needs to diagnose a broken page with and without `clilk mcp`. For agents this matters more than milliseconds.",
+        "",
+        "## Reproducing",
         "",
         "```bash",
         "go build -o ./bin/clilk ./cmd/clilk",
         "python3 ./benchmarks/run_bench.py",
         "```",
         "",
-    ])
+        "Requires macOS with Firefox in /Applications; task 10 also needs Apple `fm`.",
+        "",
+    ]
     return "\n".join(lines)
 
 

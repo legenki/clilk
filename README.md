@@ -1,143 +1,162 @@
-# CLILK — Command-Line Interface Linking Kit
+# CLILK
 
-Lightweight Go CLI for declarative linking of project assets, models, environment profiles, live Firefox browser contexts, and AI agents (via MCP or `clilk ask`).
+**Keep your dev server and a Firefox tab warm, so you — or your AI agent — can see logs, console errors, failed asset requests and screenshots in one call.** Plus safe, declarative symlinks for assets and models shared between projects.
 
-## Quickstart
-
-### Phase 1 — Filesystem Profiles & Diagnostics
+One Go binary. Works from the terminal (every command has `--json`) and as an MCP server for Claude Code, Cursor, Grok or any other MCP client.
 
 ```bash
-# Build
-go build -o ./bin/clilk ./cmd/clilk
-
-# Initialize clilk.yaml (and optional machine-local vars in clilk.local.yaml)
-clilk init --var SHARED_FONTS=~/Creative/Shared/Fonts
-
-# Add declarative links (arrow -> or → is optional)
-clilk add assets/fonts '->' '${SHARED_FONTS}' --profile sketch
-clilk add assets/images ~/Creative/Shared/Images --profile sketch
-
-# Preview and apply a profile
-clilk profile apply sketch --dry-run
-clilk profile apply sketch
-
-# Inspect state & run diagnostics (all commands support --json)
-clilk status
-clilk status --json
-clilk doctor
-clilk doctor --fix
-
-# Safely unlink managed symlinks
-clilk profile unlink sketch
-```
-
-### Phase 2 — Live Firefox Context (WebDriver BiDi)
-
-Start Firefox with remote debugging enabled (no `geckodriver` needed):
-
-```bash
-# macOS
-/Applications/Firefox.app/Contents/MacOS/firefox --remote-debugging-port=9222
-# or let CLILK launch it:
-clilk ctx attach browser --launch
-```
-
-Attach CLILK's lightweight background bridge (buffers `console.*`, JS exceptions, and 4xx/5xx/failed asset requests over a local Unix socket):
-
-```bash
-clilk ctx attach browser [--port 9222] [--match "localhost:5173"]
-clilk ctx list
-
-clilk page tabs
-clilk page use 2
-clilk page use --active
-clilk page use --match "localhost:5173" [--focus]
-
-clilk page title
+clilk devtap up --port 5173 --wait -- npm run dev     # supervised dev server
+clilk ctx attach browser --launch --match localhost:5173
+clilk page console --errors                           # JS errors + 404s since attach
 clilk page eval "redraw()"
-clilk page console [--errors] [--network] [--clear]
-clilk page reload [--ignore-cache] [--clear-console]
-clilk page screenshot [file.png]
-
-# Visual pixel diff (live tab vs baseline or two PNGs offline)
-clilk page diff --save-baseline
-clilk page diff -o diff.png [--threshold 8] [--fail-on-diff]
-clilk page diff before.png after.png -o diff.png --json
-
-# Cleanly ends only the BiDi session — leaves Firefox open
-clilk ctx detach browser
+clilk page screenshot shot.png
 ```
 
-### DevTap — Supervised Dev Server & Log Ring Buffer (`clilk devtap` / `clilk proc`)
+## Why
 
-Keep a warm background supervisor around your local dev server (Vite, Go, Python, ML inference) with clean process-group teardown (no orphan child processes), restart-generation log filtering, and fail-fast `wait-port`:
+- **Agents lose track of long-running processes.** A backgrounded `npm run dev` dies, its output scrolls away, and nobody knows when the port is ready. `clilk devtap` supervises the process group, keeps a log ring buffer per restart and waits for the port — failing fast if the process crashes.
+- **Most agent browser tooling is Chrome-only and starts a fresh browser.** CLILK attaches to Firefox over WebDriver BiDi and keeps buffering `console.*`, uncaught exceptions and 4xx/5xx/failed requests from the moment you attach — including the ones a page reload would otherwise wipe.
+- **`ln -s` has sharp edges.** `ln -sfn` silently nests a link inside an existing directory, `find -type l -delete` removes links you repointed by hand, and an unset `$VAR` produces a link to `/kimi`. `clilk profile apply/unlink` plans everything first, refuses to overwrite real files, backs them up only with `--force`, and only ever removes links it created.
+
+## Install
 
 ```bash
-# Start a supervised dev server and wait until its port is ready
-clilk devtap up --port 5173 --wait -- npm run dev
-# (or configure contexts.proc in clilk.yaml and run `clilk devtap up --wait`)
+go install github.com/legenki/clilk/cmd/clilk@latest
+# or from a checkout
+go build -o ./bin/clilk ./cmd/clilk
+```
 
+Requires Go 1.24+. Firefox is needed only for the `page` commands; no geckodriver.
+
+## Use it from an AI agent (MCP)
+
+```bash
+clilk mcp --print-config        # ready-to-paste JSON for your MCP client
+```
+
+| Tool | What it does |
+|---|---|
+| `linked_proc_status` | Is the dev server up, which PID, which port, which restart generation |
+| `linked_proc_logs` | Buffered stdout/stderr, optionally errors only or since the last restart |
+| `linked_proc_restart` | Clean process-group restart, optionally waiting for the port |
+| `linked_page_tabs` / `linked_page_use` | List Firefox tabs, select one by index, active tab or URL match |
+| `linked_page_console` | Console logs, JS exceptions and failed requests for the selected tab |
+| `linked_page_eval` | Evaluate JS in the selected tab (dev origins only, see Security) |
+| `linked_page_reload` | Reload, optionally bypassing cache and clearing the console buffer |
+| `linked_page_screenshot` | PNG returned as an MCP image block (dev origins only) |
+| `linked_page_diff` | Pixel diff of the live tab against a baseline, with bounding box |
+| `linked_status` | Project root, active profiles, link states, attached contexts |
+| `linked_apply` / `linked_unlink` | Apply or safely remove a symlink profile (supports `dry_run`) |
+| `linked_doctor` | Diagnostics, optionally with safe auto-fixes |
+
+A typical agent loop is *edit → `linked_proc_logs` → `linked_page_reload` → `linked_page_console` → `linked_page_screenshot`* without ever starting a new browser.
+
+## Dev server: `clilk devtap`
+
+```bash
+clilk devtap up --port 5173 --wait -- npm run dev
+# or configure contexts.proc in clilk.yaml and run: clilk devtap up --wait
 clilk devtap status
 clilk devtap logs --errors --since-restart
 clilk devtap restart --wait
 clilk devtap wait-port 5173 --timeout 15s
-clilk devtap down
+clilk devtap down                    # kills the whole process group, no orphans
 ```
 
-### Phase 3 — MCP Server & Lightweight `clilk ask`
+`clilk proc` is the same command under its original name.
 
-#### 1. Expose CLILK to external AI agents (`clilk mcp`)
-
-`clilk mcp` runs a pure stdio JSON-RPC 2.0 MCP server exposing 10 `linked_*` tools (`linked_status`, `linked_apply`, `linked_unlink`, `linked_doctor`, `linked_page_tabs`, `linked_page_use`, `linked_page_eval`, `linked_page_console`, `linked_page_reload`, `linked_page_screenshot` returning native MCP PNG image blocks):
+## Firefox: `clilk page`
 
 ```bash
-# Print a ready-to-paste MCP client JSON snippet for the current project
-clilk mcp --print-config
+clilk ctx attach browser --launch    # starts Firefox with a dedicated dev profile
+# or attach to one you started yourself:
+#   firefox -profile ~/.local/share/clilk/firefox-profile -no-remote -new-instance --remote-debugging-port=9222
+clilk ctx attach browser --match "localhost:5173"
 
-# Run directly over stdio
-clilk mcp -C /path/to/project
+clilk page tabs
+clilk page use --match "localhost:5173" [--focus]
+clilk page title
+clilk page console [--errors] [--network] [--console] [--clear]
+clilk page eval "redraw()"
+clilk page reload [--ignore-cache] [--clear-console]
+clilk page screenshot [file.png]
+
+clilk page diff --save-baseline
+clilk page diff -o diff.png [--threshold 8] [--fail-on-diff]
+clilk page diff before.png after.png -o diff.png --json   # offline, no browser needed
+
+clilk ctx detach browser             # ends the BiDi session, leaves Firefox open
 ```
 
-#### 2. Quick terminal queries (`clilk ask`) — keyless local CLIs & API providers
-
-Use signed-in/on-device local CLIs **without any API key** (`agy`, `claude`, `fm`), or OpenAI-compatible HTTP APIs (`grok`, `local` / Ollama, `openai`):
+## Linked assets: `clilk profile`
 
 ```bash
-# Direct shorthand — no API key needed for agy, claude, or Apple fm!
-clilk ask agy "проверь консоль и скажи, какие ассеты не загрузились"
-clilk ask claude "разбери ошибки на странице"
-clilk ask fm "кратко опиши статус проекта"
-clilk ask grok "объясни предупреждения doctor"
+clilk init --var SHARED_FONTS=~/Creative/Shared/Fonts   # machine-local vars go to clilk.local.yaml
+clilk add assets/fonts '${SHARED_FONTS}' --profile sketch
+clilk add models/kimi '${MODELS_DIR}/kimi-latest' --profile local-gpu
 
-# Interactive session with CLILK context (no prompt needed in a TTY)
-clilk ask agy
-clilk ask claude
-clilk ask fm
+clilk profile apply sketch --dry-run
+clilk profile apply sketch
+clilk profile unlink sketch
+clilk status
+clilk doctor [--fix]
+```
 
-# Piped stdin works too
+```yaml
+# clilk.yaml — committed; paths with ${VARS} stay portable across machines
+version: 1
+profiles:
+  sketch:
+    assets/fonts: ${SHARED_FONTS}
+    assets/images: ~/Creative/Shared/Images
+contexts:
+  browser:
+    port: 9222
+    eval_allow: [localhost, 127.0.0.1, "*.test"]   # optional, see Security
+  proc:
+    command: npm run dev
+    port: 5173
+```
+
+Keys are paths inside the project (they become symlinks); values are where they point.
+
+- `apply` validates and plans every link before touching disk. Existing real files or directories are never overwritten; with `--force` they are moved to a timestamped `.clilk-backup-*` path.
+- `unlink` removes only links recorded in `.clilk/state.json` whose target still matches.
+- Managed links, `.clilk/` and `clilk.local.yaml` are kept in `.git/info/exclude`; your `.gitignore` is never modified.
+- `doctor` checks config and `${VAR}` resolution, broken or drifted links, `.git/info/exclude`, stale bridge sockets, Vite `server.fs.allow` (Vite refuses to serve files behind symlinks outside the root) and symlinks that escape a Docker build context.
+
+## Security
+
+CLILK hands a real browser and a real shell process to whatever drives it, often an AI agent. The defaults are meant to keep that blast radius small:
+
+- **Dedicated Firefox profile.** `--launch` starts Firefox with `~/.local/share/clilk/firefox-profile`, not your everyday profile. While the debugging port is open, any local process can drive that browser, so it should not be the one signed in to your mail or bank. Use `--firefox-profile default` (or `contexts.browser.profile: default`) only if you accept that.
+- **Eval and screenshots only on dev origins.** `page eval`, `page screenshot` and `page diff` refuse tabs whose current URL is outside `contexts.browser.eval_allow`. The default is `localhost`, `127.0.0.1`, `::1`, `0.0.0.0`, `*.localhost`, `*.test`, `file:` and `about:`. Add LAN hosts or staging domains explicitly (`192.168.1.20:5173`, `*.staging.example.com`); `"*"` turns the guard off. The URL is checked on every call, so a tab that navigated away from your dev server stops being reachable. Eval is arbitrary JavaScript — the allowlist limits *where* it runs, not *what* it does.
+- `page tabs` still lists the URLs and titles of all open tabs.
+- The bridge listens on a Unix socket with mode `0600`. `ctx detach browser` calls `session.end`, never `browser.close`.
+- `ctx attach agent` stores only the name of the API-key environment variable, never the key.
+
+## Experimental: `clilk ask`
+
+A thin wrapper that runs a local agent CLI (`agy`, `claude`, Apple `fm`) or an OpenAI-compatible API (`grok`, `local`/Ollama, `openai`) with a compact CLILK snapshot in the prompt. Handy for one-off questions; if your agent already speaks MCP, prefer `clilk mcp`.
+
+```bash
 clilk page console --errors | clilk ask fm
-
-# Or attach a default provider once, then omit the provider name
-clilk ctx attach agent agy
-clilk ask "что не так с профилями?"
-
-# Give claude live access to CLILK's 10 MCP tools
-clilk ask claude "перезагрузи вкладку и проверь 404" --with-tools
-
-clilk ctx detach agent
+clilk ask claude "why do fonts 404 after reload?" --with-tools
 ```
 
-## Safety Guarantees
+For API providers `--with-tools` exposes a small tool loop (status, doctor, tabs, console, eval — eval still subject to `eval_allow`). For `claude` it passes CLILK's MCP server, and Claude Code's own permission settings decide which tools may run.
 
-- `profile apply` never silently overwrites real files or directories (with `--force`, existing real paths are moved to a timestamped `.clilk-backup-*` path with an explicit warning).
-- `profile unlink` only removes symlinks recorded in `.clilk/state.json` whose target still matches.
-- Managed symlinks, `.clilk/`, and `clilk.local.yaml` are automatically kept in `.git/info/exclude` (never modifying project `.gitignore`).
-- `ctx detach browser` calls `session.end` (never `browser.close`), leaving Firefox running.
-- `ctx attach agent` never writes raw API keys to disk (stores only env var name); `clilk ask` is strictly read-only.
-- `doctor` checks config & `${VAR}` resolution, broken/drifted symlinks, `.git/info/exclude` sync, stale browser bridge sockets, Vite `server.fs.allow`, and Docker symlink escapes.
+## When not to use CLILK
 
-## Roadmap
+- One throwaway symlink: `ln -s` is fine.
+- Multi-step E2E or auth test suites: use Playwright.
+- Chrome-only workflows: Chrome DevTools MCP is the more natural fit.
+- Firefox automation where you don't need dev-server supervision or linked assets: compare with Mozilla's `firefox-devtools-mcp`.
 
-- **Phase 1 (implemented):** Declarative profiles, safe `apply`/`unlink`, portable `${VAR}` + `clilk.local.yaml` + `~/.config/clilk/vars.yaml`, `.git/info/exclude`, `doctor [--fix]`, `--json`.
-- **Phase 2 (implemented):** Firefox WebDriver BiDi background bridge (`clilk ctx attach/detach/list`, `clilk page tabs|use|eval|console|reload|screenshot|title`).
-- **Phase 3 (implemented):** `clilk mcp` stdio server for external AI agents + lightweight `clilk ask` & `clilk ctx attach/detach agent`.
+## Benchmarks
+
+`benchmarks/` contains a reproducible 10-task suite (`python3 benchmarks/run_bench.py`, macOS + Firefox). The results that matter most are the safety cases — see [benchmarks/REPORT.md](benchmarks/REPORT.md) for what was measured and against which baseline.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

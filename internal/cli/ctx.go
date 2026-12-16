@@ -29,7 +29,7 @@ type ctxListItem struct {
 func newCtxCmd(opts *rootOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ctx",
-		Short: "Manage live session contexts (browser, agent)",
+		Short: "Manage live session contexts (browser, agent, proc)",
 	}
 
 	cmd.AddCommand(
