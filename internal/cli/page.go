@@ -28,6 +28,7 @@ func newPageCmd(opts *rootOptions) *cobra.Command {
 		newPageConsoleCmd(opts),
 		newPageReloadCmd(opts),
 		newPageScreenshotCmd(opts),
+		newPageDiffCmd(opts),
 		newPageTitleCmd(opts),
 	)
 	return cmd
@@ -389,4 +390,169 @@ func newPageTitleCmd(opts *rootOptions) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func newPageDiffCmd(opts *rootOptions) *cobra.Command {
+	var outPath string
+	var saveAfter string
+	var threshold int
+	var saveBaseline bool
+	var failOnDiff bool
+
+	cmd := &cobra.Command{
+		Use:   "diff [before.png] [after.png]",
+		Short: "Visually diff two PNG screenshots or compare the live Firefox tab against a baseline",
+		Args:  cobra.MaximumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+
+			resolvePath := func(p string) string {
+				if filepath.IsAbs(p) {
+					return p
+				}
+				return filepath.Join(dir, p)
+			}
+
+			captureLive := func() ([]byte, error) {
+				client, _, err := browser.ConnectedClient(dir)
+				if err != nil {
+					return nil, err
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				pngBytes, _, err := client.Screenshot(ctx, "")
+				return pngBytes, err
+			}
+
+			if saveBaseline {
+				pngBytes, err := captureLive()
+				if err != nil {
+					return err
+				}
+				bPath := browser.BaselinePath(dir)
+				if len(args) == 1 {
+					bPath = resolvePath(args[0])
+				}
+				if err := os.MkdirAll(filepath.Dir(bPath), 0o755); err != nil {
+					return err
+				}
+				if err := os.WriteFile(bPath, pngBytes, 0o644); err != nil {
+					return err
+				}
+				res := screenshotFileResult{Path: bPath, Bytes: len(pngBytes)}
+				if opts.jsonOut {
+					return output.WriteJSON(cmd.OutOrStdout(), res)
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Saved baseline (%d bytes) → %s\n", res.Bytes, res.Path)
+				return nil
+			}
+
+			var beforePath, afterPath string
+			var beforeBytes, afterBytes []byte
+
+			switch len(args) {
+			case 0:
+				beforePath = browser.BaselinePath(dir)
+				beforeBytes, err = os.ReadFile(beforePath)
+				if err != nil {
+					return fmt.Errorf("read baseline %s: %w (run 'clilk page diff --save-baseline' first)", beforePath, err)
+				}
+				afterBytes, err = captureLive()
+				if err != nil {
+					return err
+				}
+			case 1:
+				beforePath = resolvePath(args[0])
+				beforeBytes, err = os.ReadFile(beforePath)
+				if err != nil {
+					return fmt.Errorf("read before PNG %s: %w", beforePath, err)
+				}
+				afterBytes, err = captureLive()
+				if err != nil {
+					return err
+				}
+			case 2:
+				beforePath = resolvePath(args[0])
+				afterPath = resolvePath(args[1])
+				beforeBytes, err = os.ReadFile(beforePath)
+				if err != nil {
+					return fmt.Errorf("read before PNG %s: %w", beforePath, err)
+				}
+				afterBytes, err = os.ReadFile(afterPath)
+				if err != nil {
+					return fmt.Errorf("read after PNG %s: %w", afterPath, err)
+				}
+			}
+
+			if saveAfter != "" {
+				ap := resolvePath(saveAfter)
+				if err := os.MkdirAll(filepath.Dir(ap), 0o755); err != nil {
+					return err
+				}
+				if err := os.WriteFile(ap, afterBytes, 0o644); err != nil {
+					return err
+				}
+				afterPath = ap
+			}
+
+			res, diffPNG, err := browser.DiffPNG(beforeBytes, afterBytes, browser.DiffOptions{
+				Threshold:     threshold,
+				GenerateImage: outPath != "",
+			})
+			if err != nil {
+				return err
+			}
+			res.BeforePath = beforePath
+			res.AfterPath = afterPath
+
+			if outPath != "" && len(diffPNG) > 0 {
+				dp := resolvePath(outPath)
+				if err := os.MkdirAll(filepath.Dir(dp), 0o755); err != nil {
+					return err
+				}
+				if err := os.WriteFile(dp, diffPNG, 0o644); err != nil {
+					return err
+				}
+				res.DiffImagePath = dp
+			}
+
+			if opts.jsonOut {
+				if err := output.WriteJSON(cmd.OutOrStdout(), res); err != nil {
+					return err
+				}
+			} else {
+				out := cmd.OutOrStdout()
+				if res.Identical {
+					_, _ = fmt.Fprintf(out, "IDENTICAL (0/%d px changed, threshold=%d, %.1fms)\n",
+						res.TotalPixels, res.Threshold, res.DurationMs)
+				} else {
+					bboxStr := ""
+					if res.BoundingBox != nil {
+						bboxStr = fmt.Sprintf(", bbox=(x=%d,y=%d,w=%d,h=%d)",
+							res.BoundingBox.X, res.BoundingBox.Y, res.BoundingBox.Width, res.BoundingBox.Height)
+					}
+					_, _ = fmt.Fprintf(out, "DIFF %.3f%% changed (%d/%d px%s, threshold=%d, %.1fms)\n",
+						res.ChangedPercent, res.ChangedPixels, res.TotalPixels, bboxStr, res.Threshold, res.DurationMs)
+				}
+				if res.DiffImagePath != "" {
+					_, _ = fmt.Fprintf(out, "Diff image → %s\n", res.DiffImagePath)
+				}
+			}
+
+			if failOnDiff && !res.Identical {
+				return &ExitError{Code: 1}
+			}
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVarP(&outPath, "out", "o", "", "Write highlighted visual diff PNG to this path")
+	cmd.Flags().StringVar(&saveAfter, "save-after", "", "Also save the captured live screenshot to this path")
+	cmd.Flags().IntVar(&threshold, "threshold", browser.DefaultDiffThreshold, "Per-channel pixel tolerance (0-255)")
+	cmd.Flags().BoolVar(&saveBaseline, "save-baseline", false, "Capture live Firefox tab as baseline (.clilk/baseline.png or [file])")
+	cmd.Flags().BoolVar(&failOnDiff, "fail-on-diff", false, "Exit with code 1 if images differ")
+	return cmd
 }

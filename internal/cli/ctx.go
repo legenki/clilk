@@ -11,6 +11,7 @@ import (
 	"clilk/internal/agent"
 	"clilk/internal/browser"
 	"clilk/internal/output"
+	"clilk/internal/proc"
 	"clilk/internal/state"
 )
 
@@ -71,15 +72,32 @@ func newCtxListCmd(opts *rootOptions) *cobra.Command {
 					Meta:   c.Meta,
 				}
 				if c.Socket != "" {
-					client := browser.NewBridgeClient(c.Socket)
-					hctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
-					h, herr := client.Health(hctx)
-					cancel()
-					if herr == nil && h.OK {
-						item.State = "alive"
-						item.SelectedURL = h.SelectedURL
+					if c.Name == "proc" || c.Type == "devtap" {
+						pc := proc.NewClient(c.Socket)
+						hctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+						stResp, serr := pc.Status(hctx)
+						cancel()
+						if serr == nil && stResp.OK {
+							if stResp.Running {
+								item.State = "alive"
+							} else {
+								item.State = "exited"
+							}
+							item.SelectedURL = fmt.Sprintf("pid=%d gen=%d cmd=%s", stResp.ChildPID, stResp.Generation, stResp.Command)
+						} else {
+							item.State = "stale"
+						}
 					} else {
-						item.State = "stale"
+						client := browser.NewBridgeClient(c.Socket)
+						hctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+						h, herr := client.Health(hctx)
+						cancel()
+						if herr == nil && h.OK {
+							item.State = "alive"
+							item.SelectedURL = h.SelectedURL
+						} else {
+							item.State = "stale"
+						}
 					}
 				}
 				items = append(items, item)
@@ -133,10 +151,15 @@ func newCtxAttachCmd(opts *rootOptions) *cobra.Command {
 	var baseURL string
 	var apiKeyEnv string
 
+	var procCmdStr string
+	var procCwd string
+	var procWait bool
+	var procTimeout time.Duration
+
 	cmd := &cobra.Command{
-		Use:   "attach <browser|agent> [provider]",
-		Short: "Attach a live session context",
-		Args:  cobra.RangeArgs(1, 2),
+		Use:   "attach <browser|agent|proc> [args...]",
+		Short: "Attach a live session context (browser, agent, or proc/devtap)",
+		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, err := opts.projectDir()
 			if err != nil {
@@ -200,20 +223,43 @@ func newCtxAttachCmd(opts *rootOptions) *cobra.Command {
 				}
 				return nil
 
+			case "proc", "devtap":
+				res, err := proc.Up(dir, proc.UpOptions{
+					Command:  args[1:],
+					ShellCmd: procCmdStr,
+					Cwd:      procCwd,
+					Port:     port,
+					Wait:     procWait,
+					Timeout:  procTimeout,
+				})
+				if err != nil {
+					return err
+				}
+				if opts.jsonOut {
+					return output.WriteJSON(cmd.OutOrStdout(), res)
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Attached proc context (%s, child pid %d)\n", res.Command, res.ChildPID)
+				return nil
+
 			default:
-				return fmt.Errorf("unknown context %q (supported: browser, agent)", args[0])
+				return fmt.Errorf("unknown context %q (supported: browser, agent, proc)", args[0])
 			}
 		},
 	}
 
 	cmd.Flags().StringVar(&host, "host", "", "Firefox remote debugging host (default 127.0.0.1)")
-	cmd.Flags().IntVar(&port, "port", 0, "Firefox remote debugging port (default from clilk.yaml or 9222)")
+	cmd.Flags().IntVar(&port, "port", 0, "Remote debugging port (browser) or expected TCP port (proc)")
 	cmd.Flags().StringVar(&match, "match", "", "Immediately select tab matching URL or title substring")
 	cmd.Flags().BoolVar(&launch, "launch", false, "Launch Firefox with --remote-debugging-port if not running")
 
 	cmd.Flags().StringVar(&model, "model", "", "Agent model name override")
 	cmd.Flags().StringVar(&baseURL, "base-url", "", "Agent OpenAI-compatible API base URL override")
 	cmd.Flags().StringVar(&apiKeyEnv, "api-key-env", "", "Environment variable name holding the agent API key")
+
+	cmd.Flags().StringVar(&procCmdStr, "cmd", "", "Shell command string for proc context")
+	cmd.Flags().StringVar(&procCwd, "cwd", "", "Working directory for proc context")
+	cmd.Flags().BoolVar(&procWait, "wait", false, "Wait for proc --port to become ready")
+	cmd.Flags().DurationVar(&procTimeout, "timeout", 15*time.Second, "Timeout when waiting for proc port")
 	return cmd
 }
 
@@ -251,8 +297,19 @@ func newCtxDetachCmd(opts *rootOptions) *cobra.Command {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), res.Message)
 				return nil
 
+			case "proc", "devtap":
+				res, err := proc.Down(dir)
+				if err != nil {
+					return err
+				}
+				if opts.jsonOut {
+					return output.WriteJSON(cmd.OutOrStdout(), res)
+				}
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), res.Message)
+				return nil
+
 			default:
-				return fmt.Errorf("unknown context %q (supported: browser, agent)", args[0])
+				return fmt.Errorf("unknown context %q (supported: browser, agent, proc)", args[0])
 			}
 		},
 	}

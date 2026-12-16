@@ -8,6 +8,7 @@ import (
 	"clilk/internal/browser"
 	"clilk/internal/doctor"
 	"clilk/internal/linker"
+	"clilk/internal/proc"
 )
 
 type BrowserSnapshot struct {
@@ -17,12 +18,23 @@ type BrowserSnapshot struct {
 	Console       []browser.ConsoleEntry `json:"console,omitempty"`
 }
 
+type ProcSnapshot struct {
+	Running       bool            `json:"running"`
+	Command       string          `json:"command,omitempty"`
+	Port          int             `json:"port,omitempty"`
+	PortListening bool            `json:"port_listening,omitempty"`
+	Generation    int             `json:"generation"`
+	ErrorCount    int             `json:"error_count"`
+	RecentErrors  []proc.LogEntry `json:"recent_errors,omitempty"`
+}
+
 type ContextSnapshot struct {
 	ProjectRoot    string              `json:"project_root"`
 	ActiveProfiles []string            `json:"active_profiles,omitempty"`
 	Links          []linker.LinkStatus `json:"links,omitempty"`
 	DoctorIssues   []doctor.Issue      `json:"doctor_issues,omitempty"`
 	Browser        *BrowserSnapshot    `json:"browser,omitempty"`
+	Proc           *ProcSnapshot       `json:"proc,omitempty"`
 }
 
 func CollectSnapshot(ctx context.Context, projectRoot string) *ContextSnapshot {
@@ -63,6 +75,25 @@ func CollectSnapshotWithLimit(ctx context.Context, projectRoot string, consoleLi
 		}
 		cancel()
 		snap.Browser = bSnap
+	}
+
+	if pClient, _, err := proc.ConnectedClient(projectRoot); err == nil {
+		pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		if pst, serr := pClient.Status(pctx); serr == nil {
+			pSnap := &ProcSnapshot{
+				Running:       pst.Running,
+				Command:       pst.Command,
+				Port:          pst.Port,
+				PortListening: pst.PortListening,
+				Generation:    pst.Generation,
+				ErrorCount:    pst.ErrorCount,
+			}
+			if logs, lerr := pClient.Logs(pctx, proc.LogQueryRequest{ErrorsOnly: true, SinceRestart: true, Limit: 15}); lerr == nil {
+				pSnap.RecentErrors = logs.Entries
+			}
+			snap.Proc = pSnap
+		}
+		cancel()
 	}
 
 	return snap

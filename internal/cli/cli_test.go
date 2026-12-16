@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +22,7 @@ import (
 	"clilk/internal/doctor"
 	"clilk/internal/linker"
 	"clilk/internal/output"
+	"clilk/internal/proc"
 	"clilk/internal/state"
 )
 
@@ -443,5 +447,82 @@ func TestCLIAskWithKeylessCLIBackendsAndPipe(t *testing.T) {
 	out, _, err = runCLI(t, proj, "ask", "using attached", "--no-context", "--json")
 	if err != nil || !strings.Contains(out, `"FROM_AGY"`) {
 		t.Fatalf("clilk ask using attached agy failed: err=%v out=%s", err, out)
+	}
+}
+
+func TestCLIPageDiffAndDevtapCommands(t *testing.T) {
+	proj := t.TempDir()
+
+	// Offline page diff + --fail-on-diff
+	makePNG := func(name string, fill color.RGBA) string {
+		img := image.NewRGBA(image.Rect(0, 0, 20, 20))
+		for y := 0; y < 20; y++ {
+			for x := 0; x < 20; x++ {
+				img.SetRGBA(x, y, fill)
+			}
+		}
+		p := filepath.Join(proj, name)
+		var buf bytes.Buffer
+		_ = png.Encode(&buf, img)
+		_ = os.WriteFile(p, buf.Bytes(), 0o644)
+		return p
+	}
+	p1 := makePNG("a.png", color.RGBA{0, 0, 0, 255})
+	p2 := makePNG("b.png", color.RGBA{255, 0, 0, 255})
+	diffOut := filepath.Join(proj, "diff.png")
+
+	out, _, err := runCLI(t, proj, "page", "diff", p1, p2, "-o", diffOut, "--json")
+	if err != nil || !strings.Contains(out, `"changed_percent": 100`) {
+		t.Fatalf("page diff failed: err=%v out=%s", err, out)
+	}
+	if _, serr := os.Stat(diffOut); serr != nil {
+		t.Fatalf("expected diff PNG written to %s", diffOut)
+	}
+	_, _, failErr := runCLI(t, proj, "page", "diff", p1, p2, "--fail-on-diff", "--json")
+	if failErr == nil {
+		t.Fatalf("expected --fail-on-diff to return non-zero exit error")
+	}
+
+	// Devtap / proc commands against in-process proc.Daemon
+	sockPath := proc.SocketPath(proj)
+	d, err := proc.NewDaemon(proc.DaemonConfig{
+		ProjectRoot: proj,
+		SocketPath:  sockPath,
+		ShellCmd:    "echo 'HELLO_DEVTAP'; echo 'ERROR: sample fault' >&2; sleep 10",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = d.ServeUnix(ctx, sockPath) }()
+
+	pc := proc.NewClient(sockPath)
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if h, err := pc.Health(ctx); err == nil && h.OK {
+			break
+		}
+	}
+	time.Sleep(150 * time.Millisecond)
+
+	st := state.NewEmpty()
+	st.Contexts["proc"] = state.AttachedContext{Name: "proc", Type: "devtap", Socket: sockPath}
+	_ = state.Save(proj, st)
+
+	out, _, err = runCLI(t, proj, "devtap", "status", "--json")
+	if err != nil || !strings.Contains(out, `"running": true`) {
+		t.Fatalf("devtap status failed: err=%v out=%s", err, out)
+	}
+	out, _, err = runCLI(t, proj, "devtap", "logs", "--errors", "--json")
+	if err != nil || !strings.Contains(out, "sample fault") {
+		t.Fatalf("devtap logs --errors failed: err=%v out=%s", err, out)
+	}
+	out, _, err = runCLI(t, proj, "devtap", "restart", "--json")
+	if err != nil || !strings.Contains(out, `"generation": 2`) {
+		t.Fatalf("devtap restart failed: err=%v out=%s", err, out)
+	}
+	out, _, err = runCLI(t, proj, "devtap", "down", "--json")
+	if err != nil || !strings.Contains(out, `"detached": true`) {
+		t.Fatalf("devtap down failed: err=%v out=%s", err, out)
 	}
 }

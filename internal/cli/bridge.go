@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"clilk/internal/browser"
+	"clilk/internal/proc"
 )
 
 func newBridgeCmd(opts *rootOptions) *cobra.Command {
@@ -54,6 +56,57 @@ func newBridgeCmd(opts *rootOptions) *cobra.Command {
 	browserCmd.Flags().IntVar(&port, "port", browser.DefaultPort, "Browser remote debugging port")
 	browserCmd.Flags().StringVar(&socketPath, "socket", "", "Unix socket path for bridge server")
 
-	bridgeCmd.AddCommand(browserCmd)
+	var procSocket string
+	var procPort int
+	var procCwd string
+	var procShellCmd string
+	var procArgvJSON string
+	var procEnvJSON string
+
+	procCmd := &cobra.Command{
+		Use:    "proc",
+		Short:  "Run background devtap process supervisor",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+			if procSocket == "" {
+				procSocket = proc.SocketPath(dir)
+			}
+			var argv []string
+			if procArgvJSON != "" {
+				if err := json.Unmarshal([]byte(procArgvJSON), &argv); err != nil {
+					return fmt.Errorf("parse --argv: %w", err)
+				}
+			}
+			var env map[string]string
+			if procEnvJSON != "" {
+				if err := json.Unmarshal([]byte(procEnvJSON), &env); err != nil {
+					return fmt.Errorf("parse --env: %w", err)
+				}
+			}
+			return proc.RunDaemon(context.Background(), proc.DaemonConfig{
+				ProjectRoot: dir,
+				SocketPath:  procSocket,
+				Command:     argv,
+				ShellCmd:    procShellCmd,
+				Cwd:         procCwd,
+				Port:        procPort,
+				Env:         env,
+			})
+		},
+	}
+
+	procCmd.Flags().StringVar(&procSocket, "socket", "", "Unix socket path for proc supervisor")
+	procCmd.Flags().IntVar(&procPort, "port", 0, "Expected TCP port")
+	procCmd.Flags().StringVar(&procCwd, "cwd", "", "Working directory")
+	procCmd.Flags().StringVar(&procShellCmd, "cmd", "", "Shell command string")
+	procCmd.Flags().StringVar(&procArgvJSON, "argv", "", "JSON-encoded argv slice")
+	procCmd.Flags().StringVar(&procEnvJSON, "env", "", "JSON-encoded environment variables")
+
+	bridgeCmd.AddCommand(browserCmd, procCmd)
 	return bridgeCmd
 }

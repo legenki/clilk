@@ -14,6 +14,7 @@ import (
 	"clilk/internal/config"
 	"clilk/internal/doctor"
 	"clilk/internal/linker"
+	"clilk/internal/proc"
 	"clilk/internal/state"
 )
 
@@ -132,6 +133,55 @@ func toolDefinitions() []ToolDefinition {
 				},
 			},
 		},
+		{
+			Name:        "linked_page_diff",
+			Description: "Visually diff two PNGs or compare the live Firefox tab against a baseline PNG, returning changed percentage, bounding box, and an optional inline diff image.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"before":        map[string]any{"type": "string", "description": "Baseline PNG path (defaults to .clilk/baseline.png)"},
+					"after":         map[string]any{"type": "string", "description": "Optional second PNG path for offline diff (if omitted, captures live Firefox tab)"},
+					"out":           map[string]any{"type": "string", "description": "Optional path to save highlighted visual diff PNG"},
+					"threshold":     map[string]any{"type": "integer", "description": "Per-channel tolerance 0-255 (default 8)"},
+					"save_baseline": map[string]any{"type": "boolean", "description": "Capture live tab as baseline (.clilk/baseline.png) instead of diffing"},
+					"include_image": map[string]any{"type": "boolean", "description": "Include inline PNG diff image block when images differ (default true)"},
+				},
+			},
+		},
+		{
+			Name:        "linked_proc_status",
+			Description: "Inspect the supervised devtap/proc local dev server (running state, child PID, port status, generation, log/error counts).",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+		{
+			Name:        "linked_proc_logs",
+			Description: "Read buffered stdout/stderr logs from the supervised devtap/proc local dev server.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"errors_only":   map[string]any{"type": "boolean", "description": "Only return error-level log lines"},
+					"since_restart": map[string]any{"type": "boolean", "description": "Only return logs from the current restart generation"},
+					"stream":        map[string]any{"type": "string", "description": "Filter by stdout or stderr"},
+					"limit":         map[string]any{"type": "integer", "description": "Max recent log entries (default 100)"},
+					"clear":         map[string]any{"type": "boolean", "description": "Clear log buffer after reading"},
+				},
+			},
+		},
+		{
+			Name:        "linked_proc_restart",
+			Description: "Cleanly restart the supervised devtap/proc process group, bumping generation and optionally waiting for its port.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"clear_logs":  map[string]any{"type": "boolean", "description": "Clear log buffer before restarting"},
+					"wait_port":   map[string]any{"type": "boolean", "description": "Wait until configured TCP port accepts connections"},
+					"timeout_sec": map[string]any{"type": "integer", "description": "Wait timeout in seconds (default 15)"},
+				},
+			},
+		},
 	}
 }
 
@@ -157,6 +207,14 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		return s.toolPageReload(ctx, rawArgs)
 	case "linked_page_screenshot":
 		return s.toolPageScreenshot(ctx, rawArgs)
+	case "linked_page_diff":
+		return s.toolPageDiff(ctx, rawArgs)
+	case "linked_proc_status":
+		return s.toolProcStatus(ctx)
+	case "linked_proc_logs":
+		return s.toolProcLogs(ctx, rawArgs)
+	case "linked_proc_restart":
+		return s.toolProcRestart(ctx, rawArgs)
 	default:
 		return errorToolResult(fmt.Errorf("unknown tool: %s", name))
 	}
@@ -426,4 +484,195 @@ func (s *Server) toolPageScreenshot(ctx context.Context, rawArgs json.RawMessage
 			},
 		},
 	}
+}
+
+func (s *Server) toolPageDiff(ctx context.Context, rawArgs json.RawMessage) ToolResult {
+	var args struct {
+		Before       string `json:"before"`
+		After        string `json:"after"`
+		Out          string `json:"out"`
+		Threshold    *int   `json:"threshold"`
+		SaveBaseline bool   `json:"save_baseline"`
+		IncludeImage *bool  `json:"include_image"`
+	}
+	if len(rawArgs) > 0 {
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return errorToolResult(fmt.Errorf("invalid arguments: %w", err))
+		}
+	}
+
+	resolvePath := func(p string) string {
+		if filepath.IsAbs(p) {
+			return p
+		}
+		return filepath.Join(s.projectRoot, p)
+	}
+	captureLive := func() ([]byte, error) {
+		client, _, err := browser.ConnectedClient(s.projectRoot)
+		if err != nil {
+			return nil, err
+		}
+		tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		pngBytes, _, err := client.Screenshot(tctx, "")
+		return pngBytes, err
+	}
+
+	if args.SaveBaseline {
+		pngBytes, err := captureLive()
+		if err != nil {
+			return errorToolResult(err)
+		}
+		bPath := browser.BaselinePath(s.projectRoot)
+		if args.Before != "" {
+			bPath = resolvePath(args.Before)
+		}
+		if err := os.MkdirAll(filepath.Dir(bPath), 0o755); err != nil {
+			return errorToolResult(err)
+		}
+		if err := os.WriteFile(bPath, pngBytes, 0o644); err != nil {
+			return errorToolResult(err)
+		}
+		return jsonTextResult(map[string]any{"baseline_path": bPath, "bytes": len(pngBytes)}, false)
+	}
+
+	beforePath := browser.BaselinePath(s.projectRoot)
+	if args.Before != "" {
+		beforePath = resolvePath(args.Before)
+	}
+	beforeBytes, err := os.ReadFile(beforePath)
+	if err != nil {
+		return errorToolResult(fmt.Errorf("read before PNG %s: %w", beforePath, err))
+	}
+
+	var afterBytes []byte
+	var afterPath string
+	if args.After != "" {
+		afterPath = resolvePath(args.After)
+		afterBytes, err = os.ReadFile(afterPath)
+		if err != nil {
+			return errorToolResult(fmt.Errorf("read after PNG %s: %w", afterPath, err))
+		}
+	} else {
+		afterBytes, err = captureLive()
+		if err != nil {
+			return errorToolResult(err)
+		}
+	}
+
+	threshold := browser.DefaultDiffThreshold
+	if args.Threshold != nil {
+		threshold = *args.Threshold
+	}
+	includeImage := true
+	if args.IncludeImage != nil {
+		includeImage = *args.IncludeImage
+	}
+
+	res, diffPNG, err := browser.DiffPNG(beforeBytes, afterBytes, browser.DiffOptions{
+		Threshold:     threshold,
+		GenerateImage: includeImage || args.Out != "",
+	})
+	if err != nil {
+		return errorToolResult(err)
+	}
+	res.BeforePath = beforePath
+	res.AfterPath = afterPath
+
+	if args.Out != "" && len(diffPNG) > 0 {
+		outPath := resolvePath(args.Out)
+		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+			return errorToolResult(err)
+		}
+		if err := os.WriteFile(outPath, diffPNG, 0o644); err != nil {
+			return errorToolResult(err)
+		}
+		res.DiffImagePath = outPath
+	}
+
+	resJSON, _ := json.MarshalIndent(res, "", "  ")
+	blocks := make([]ContentBlock, 0, 2)
+	if includeImage && !res.Identical && len(diffPNG) > 0 {
+		blocks = append(blocks, ContentBlock{
+			Type:     "image",
+			Data:     base64.StdEncoding.EncodeToString(diffPNG),
+			MimeType: "image/png",
+		})
+	}
+	blocks = append(blocks, ContentBlock{
+		Type: "text",
+		Text: string(resJSON),
+	})
+	return ToolResult{Content: blocks}
+}
+
+func (s *Server) toolProcStatus(ctx context.Context) ToolResult {
+	client, _, err := proc.ConnectedClient(s.projectRoot)
+	if err != nil {
+		return errorToolResult(err)
+	}
+	tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	st, err := client.Status(tctx)
+	if err != nil {
+		return errorToolResult(err)
+	}
+	return jsonTextResult(st, false)
+}
+
+func (s *Server) toolProcLogs(ctx context.Context, rawArgs json.RawMessage) ToolResult {
+	var args proc.LogQueryRequest
+	args.Limit = 100
+	if len(rawArgs) > 0 {
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return errorToolResult(fmt.Errorf("invalid arguments: %w", err))
+		}
+	}
+	client, _, err := proc.ConnectedClient(s.projectRoot)
+	if err != nil {
+		return errorToolResult(err)
+	}
+	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	res, err := client.Logs(tctx, args)
+	if err != nil {
+		return errorToolResult(err)
+	}
+	return jsonTextResult(res, false)
+}
+
+func (s *Server) toolProcRestart(ctx context.Context, rawArgs json.RawMessage) ToolResult {
+	var args struct {
+		ClearLogs  bool `json:"clear_logs"`
+		WaitPort   bool `json:"wait_port"`
+		TimeoutSec int  `json:"timeout_sec"`
+	}
+	if len(rawArgs) > 0 {
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return errorToolResult(fmt.Errorf("invalid arguments: %w", err))
+		}
+	}
+	timeout := 15 * time.Second
+	if args.TimeoutSec > 0 {
+		timeout = time.Duration(args.TimeoutSec) * time.Second
+	}
+	client, _, err := proc.ConnectedClient(s.projectRoot)
+	if err != nil {
+		return errorToolResult(err)
+	}
+	tctx, cancel := context.WithTimeout(ctx, timeout+10*time.Second)
+	defer cancel()
+	st, err := client.Restart(tctx, args.ClearLogs)
+	if err != nil {
+		return errorToolResult(err)
+	}
+	if args.WaitPort && st.Port > 0 {
+		if _, werr := client.WaitPort(tctx, st.Port, timeout); werr != nil {
+			return errorToolResult(werr)
+		}
+		if fresh, ferr := client.Status(tctx); ferr == nil {
+			st = fresh
+		}
+	}
+	return jsonTextResult(st, false)
 }

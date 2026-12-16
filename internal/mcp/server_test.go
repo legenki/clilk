@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +20,7 @@ import (
 
 	"clilk/internal/browser"
 	"clilk/internal/config"
+	"clilk/internal/proc"
 	"clilk/internal/state"
 )
 
@@ -80,11 +84,11 @@ func TestMCPProtocolAndFilesystemTools(t *testing.T) {
 		t.Fatalf("unexpected protocolVersion: %+v", initMap)
 	}
 
-	// tools/list returns 10 tools
+	// tools/list returns 14 tools
 	listMap, _ := resps[2].Result.(map[string]any)
 	toolsSlice, _ := listMap["tools"].([]any)
-	if len(toolsSlice) != 10 {
-		t.Fatalf("expected 10 tools, got %d", len(toolsSlice))
+	if len(toolsSlice) != 14 {
+		t.Fatalf("expected 14 tools, got %d", len(toolsSlice))
 	}
 
 	// unknown/method -> -32601
@@ -223,4 +227,100 @@ func TestMCPBrowserToolsIncludingImageScreenshot(t *testing.T) {
 	if err != nil || len(decoded) < 8 || string(decoded[1:4]) != "PNG" {
 		t.Fatalf("invalid PNG base64 in screenshot block: err=%v len=%d", err, len(decoded))
 	}
+}
+
+func TestMCPPageDiffAndProcTools(t *testing.T) {
+	proj := t.TempDir()
+
+	// Create two 20x20 PNGs (one black, one with a 5x5 red corner)
+	writePNG := func(name string, redCorner bool) string {
+		img := image.NewRGBA(image.Rect(0, 0, 20, 20))
+		for y := 0; y < 20; y++ {
+			for x := 0; x < 20; x++ {
+				if redCorner && x < 5 && y < 5 {
+					img.SetRGBA(x, y, color.RGBA{255, 0, 0, 255})
+				} else {
+					img.SetRGBA(x, y, color.RGBA{0, 0, 0, 255})
+				}
+			}
+		}
+		p := filepath.Join(proj, name)
+		var buf bytes.Buffer
+		_ = png.Encode(&buf, img)
+		_ = os.WriteFile(p, buf.Bytes(), 0o644)
+		return p
+	}
+	beforeP := writePNG("before.png", false)
+	afterP := writePNG("after.png", true)
+
+	// Start in-process proc.Daemon
+	sockPath := proc.SocketPath(proj)
+	d, err := proc.NewDaemon(proc.DaemonConfig{
+		ProjectRoot: proj,
+		SocketPath:  sockPath,
+		ShellCmd:    "echo 'PROC_READY'; echo 'ERROR: test boom' >&2; sleep 10",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = d.ServeUnix(ctx, sockPath) }()
+
+	pc := proc.NewClient(sockPath)
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if h, err := pc.Health(ctx); err == nil && h.OK {
+			break
+		}
+	}
+	time.Sleep(150 * time.Millisecond)
+
+	st := state.NewEmpty()
+	st.Contexts["proc"] = state.AttachedContext{Name: "proc", Type: "devtap", Socket: sockPath}
+	_ = state.Save(proj, st)
+
+	srv := NewServer(proj, "0.2.0-test")
+	diffCall, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{
+			"name":      "linked_page_diff",
+			"arguments": map[string]any{"before": beforeP, "after": afterP},
+		},
+	})
+	resps := sendRPC(t, srv,
+		string(diffCall),
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"linked_proc_status","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"linked_proc_logs","arguments":{"errors_only":true}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"linked_proc_restart","arguments":{}}}`,
+	)
+
+	if len(resps) != 4 {
+		t.Fatalf("expected 4 responses, got %d", len(resps))
+	}
+
+	// linked_page_diff returns image + text JSON
+	diffMap, _ := resps[0].Result.(map[string]any)
+	blocks, _ := diffMap["content"].([]any)
+	if len(blocks) < 2 {
+		t.Fatalf("expected image + text blocks from linked_page_diff, got %+v", diffMap)
+	}
+	if blocks[0].(map[string]any)["type"] != "image" {
+		t.Fatalf("expected first block to be image, got %+v", blocks[0])
+	}
+
+	// linked_proc_logs captured ERROR
+	logsMap, _ := resps[2].Result.(map[string]any)
+	logsText := logsMap["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(logsText, "test boom") {
+		t.Fatalf("expected 'test boom' in linked_proc_logs: %s", logsText)
+	}
+
+	// linked_proc_restart bumped generation to 2
+	restMap, _ := resps[3].Result.(map[string]any)
+	restText := restMap["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(restText, `"generation": 2`) {
+		t.Fatalf("expected generation 2 after restart: %s", restText)
+	}
+
+	_ = pc.Shutdown(ctx)
 }

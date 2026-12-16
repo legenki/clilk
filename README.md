@@ -59,8 +59,29 @@ clilk page console [--errors] [--network] [--clear]
 clilk page reload [--ignore-cache] [--clear-console]
 clilk page screenshot [file.png]
 
+# Visual pixel diff (live tab vs baseline or two PNGs offline)
+clilk page diff --save-baseline
+clilk page diff -o diff.png [--threshold 8] [--fail-on-diff]
+clilk page diff before.png after.png -o diff.png --json
+
 # Cleanly ends only the BiDi session — leaves Firefox open
 clilk ctx detach browser
+```
+
+### DevTap — Supervised Dev Server & Log Ring Buffer (`clilk devtap` / `clilk proc`)
+
+Keep a warm background supervisor around your local dev server (Vite, Go, Python, ML inference) with clean process-group teardown (no orphan child processes), restart-generation log filtering, and fail-fast `wait-port`:
+
+```bash
+# Start a supervised dev server and wait until its port is ready
+clilk devtap up --port 5173 --wait -- npm run dev
+# (or configure contexts.proc in clilk.yaml and run `clilk devtap up --wait`)
+
+clilk devtap status
+clilk devtap logs --errors --since-restart
+clilk devtap restart --wait
+clilk devtap wait-port 5173 --timeout 15s
+clilk devtap down
 ```
 
 ### Phase 3 — MCP Server & Lightweight `clilk ask`

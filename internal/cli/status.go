@@ -12,6 +12,7 @@ import (
 	"clilk/internal/browser"
 	"clilk/internal/linker"
 	"clilk/internal/output"
+	"clilk/internal/proc"
 )
 
 func newStatusCmd(opts *rootOptions) *cobra.Command {
@@ -77,18 +78,34 @@ func runStatus(cmd *cobra.Command, opts *rootOptions, includeContexts bool) erro
 				c := rep.Contexts[name]
 				detail := c.Type
 				if c.Socket != "" {
-					client := browser.NewBridgeClient(c.Socket)
-					hctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
-					h, herr := client.Health(hctx)
-					cancel()
-					if herr == nil && h.OK {
-						if h.SelectedURL != "" {
-							detail = fmt.Sprintf("%s (alive → %s)", c.Type, h.SelectedURL)
+					if c.Name == "proc" || c.Type == "devtap" {
+						pc := proc.NewClient(c.Socket)
+						hctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+						stResp, serr := pc.Status(hctx)
+						cancel()
+						if serr == nil && stResp.OK {
+							stateLabel := "exited"
+							if stResp.Running {
+								stateLabel = fmt.Sprintf("running pid %d", stResp.ChildPID)
+							}
+							detail = fmt.Sprintf("%s (%s, gen %d, %d errors)", c.Type, stateLabel, stResp.Generation, stResp.ErrorCount)
 						} else {
-							detail = fmt.Sprintf("%s (alive)", c.Type)
+							detail = fmt.Sprintf("%s (stale)", c.Type)
 						}
 					} else {
-						detail = fmt.Sprintf("%s (stale)", c.Type)
+						client := browser.NewBridgeClient(c.Socket)
+						hctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+						h, herr := client.Health(hctx)
+						cancel()
+						if herr == nil && h.OK {
+							if h.SelectedURL != "" {
+								detail = fmt.Sprintf("%s (alive → %s)", c.Type, h.SelectedURL)
+							} else {
+								detail = fmt.Sprintf("%s (alive)", c.Type)
+							}
+						} else {
+							detail = fmt.Sprintf("%s (stale)", c.Type)
+						}
 					}
 				} else if c.Meta != nil && c.Meta["mode"] == "cli" {
 					if m := c.Meta["model"]; m != "" {

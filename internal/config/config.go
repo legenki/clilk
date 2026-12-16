@@ -32,6 +32,8 @@ var reservedProfileNames = map[string]struct{}{
 	"status":  {},
 	"init":    {},
 	"mcp":     {},
+	"proc":    {},
+	"devtap":  {},
 }
 
 var varPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
@@ -51,6 +53,14 @@ type LocalConfig struct {
 type ContextsConfig struct {
 	Browser *BrowserContextConfig `yaml:"browser,omitempty"`
 	Agent   *AgentContextConfig   `yaml:"agent,omitempty"`
+	Proc    *ProcContextConfig    `yaml:"proc,omitempty"`
+}
+
+type ProcContextConfig struct {
+	Command string            `yaml:"command,omitempty"`
+	Port    int               `yaml:"port,omitempty"`
+	Cwd     string            `yaml:"cwd,omitempty"`
+	Env     map[string]string `yaml:"env,omitempty"`
 }
 
 type BrowserContextConfig struct {
