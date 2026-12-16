@@ -71,6 +71,16 @@ type ReloadResult struct {
 	Context    string `json:"context"`
 	Navigation string `json:"navigation,omitempty"`
 	URL        string `json:"url,omitempty"`
+	LoadErrors
+}
+
+// LoadErrors are the errors a page produced while loading (plus a short settle
+// window for async work such as fetch callbacks), grouped like page console.
+// They save agents a separate console call after every open or reload.
+type LoadErrors struct {
+	ErrorCount int            `json:"error_count"`
+	Errors     []ConsoleGroup `json:"errors,omitempty"`
+	SettleMs   int            `json:"settle_ms"`
 }
 
 type BiDiClient struct {

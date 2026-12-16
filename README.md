@@ -1,23 +1,26 @@
 # CLILK
 
-**Keep your dev server and a Firefox tab warm, so you — or your AI agent — can see logs, console errors, failed asset requests and screenshots in one call.** Plus safe, declarative symlinks for assets and models shared between projects.
+**Let your AI agent see and check what you see: your dev server's logs, your Firefox tab's errors, pixels and state.** Plus safe, declarative symlinks for assets and models shared between projects.
 
 One Go binary. Works from the terminal (every command has `--json`) and as an MCP server for Claude Code, Cursor, Grok or any other MCP client.
 
 ```bash
-clilk devtap up --port 5173 --wait -- npm run dev     # supervised dev server
-clilk ctx attach browser --launch                     # dedicated Firefox profile
-clilk page open http://localhost:5173
-clilk page console --errors                           # JS errors + 404s since attach
+clilk devtap up --port 5173 --wait -- npm run dev     # supervised dev server with a log buffer
+clilk ctx attach browser --launch                     # Firefox with a dedicated dev profile
+clilk page open http://localhost:5173                 # opens the page and reports load errors
 clilk page eval "redraw()"
 clilk page screenshot shot.png
 ```
 
-## Why
+## What it is good for — and what it is not
 
-- **Agents lose track of long-running processes.** A backgrounded `npm run dev` dies, its output scrolls away, and nobody knows when the port is ready. `clilk devtap` supervises the process group, keeps a log ring buffer per restart and waits for the port — failing fast if the process crashes.
-- **Most agent browser tooling is Chrome-only and starts a fresh browser.** CLILK attaches to Firefox over WebDriver BiDi and keeps buffering `console.*`, uncaught exceptions and 4xx/5xx/failed requests from the moment you attach — including the ones a page reload would otherwise wipe.
-- **`ln -s` has sharp edges.** `ln -sfn` silently nests a link inside an existing directory, `find -type l -delete` removes links you repointed by hand, and an unset `$VAR` produces a link to `/kimi`. `clilk profile apply/unlink` plans everything first, refuses to overwrite real files, backs them up only with `--force`, and only ever removes links it created.
+We measured it (see [Benchmarks](#benchmarks)). With a strong model and a bug whose cause is in the code, an agent with plain Bash finds and fixes it **in fewer tool calls** than the same agent with CLILK or Mozilla's `firefox-devtools-mcp`: it reads the source, and browser tools mostly add confirmation steps. CLILK does not make diagnosis faster. What it adds:
+
+- **Verification.** The agent can reload the page it just changed and see that the error is gone, the button is clickable, the canvas shows the right pixels — instead of claiming success from reading code. Among browser tools, CLILK used fewer tokens than `firefox-devtools-mcp` in our pilots.
+- **Your browser, not a fresh one.** CLILK attaches to the Firefox you develop in, so state that lives outside the code — a localStorage feature flag, a service worker, a session — is visible to the agent.
+- **Long-running processes.** A backgrounded `npm run dev` dies, its output scrolls away, and nobody knows when the port is ready. `clilk devtap` supervises the process group, keeps a log ring buffer per restart and waits for the port, failing fast if the process crashes.
+- **Firefox.** Most agent browser tooling is Chrome-first. CLILK speaks WebDriver BiDi to Firefox, buffers `console.*`, exceptions and failed requests from the moment you attach, and groups duplicates into one item per problem.
+- **Symlinks without sharp edges.** `ln -sfn` silently nests a link inside an existing directory, `find -type l -delete` removes links you repointed by hand, and an unset `$VAR` produces a link to `/kimi`. `clilk profile apply/unlink` plans everything first, refuses to overwrite real files and only ever removes links it created.
 
 ## Install
 
@@ -40,18 +43,18 @@ clilk mcp --print-config        # ready-to-paste JSON for your MCP client
 | `linked_proc_status` | Is the dev server up, which PID, which port, which restart generation |
 | `linked_proc_logs` | Buffered stdout/stderr, optionally errors only or since the last restart |
 | `linked_proc_restart` | Clean process-group restart, optionally waiting for the port |
-| `linked_page_open` | Open a dev URL in a new tab (or the selected one) and select it |
+| `linked_page_open` | Open a dev URL in a new tab (or the selected one), select it, and return the errors from the load |
 | `linked_page_tabs` / `linked_page_use` | List Firefox tabs, select one by index, active tab or URL match |
 | `linked_page_console` | Console logs, JS exceptions and failed requests for the selected tab, grouped by problem (a 404 and Firefox's own warning about the same URL become one item) |
 | `linked_page_eval` | Evaluate JS in the selected tab (dev origins only, see Security) |
-| `linked_page_reload` | Reload, optionally bypassing cache and clearing the console buffer |
+| `linked_page_reload` | Reload (cache bypassed) and return the errors from the reload |
 | `linked_page_screenshot` | PNG returned as an MCP image block (dev origins only) |
 | `linked_page_diff` | Pixel diff of the live tab against a baseline, with bounding box |
 | `linked_status` | Project root, active profiles, link states, attached contexts |
 | `linked_apply` / `linked_unlink` | Apply or safely remove a symlink profile (supports `dry_run`) |
 | `linked_doctor` | Diagnostics, optionally with safe auto-fixes |
 
-A typical agent loop is *edit → `linked_proc_logs` → `linked_page_reload` → `linked_page_console` → `linked_page_screenshot`* without ever starting a new browser.
+A typical agent loop is *edit → `linked_page_reload` (returns the new errors) → `linked_page_screenshot` or `linked_page_eval` to check the result → `linked_proc_logs` if the server misbehaves*, without ever starting a new browser.
 
 ## Dev server: `clilk devtap`
 
@@ -75,14 +78,14 @@ clilk ctx attach browser --launch    # starts Firefox with a dedicated dev profi
 #   firefox -profile ~/.local/share/clilk/firefox-profile -no-remote -new-instance --remote-debugging-port=9222
 clilk ctx attach browser --match "localhost:5173"
 
-clilk page open http://localhost:5173 [--here]   # new tab (or the selected one), then select it
+clilk page open http://localhost:5173 [--here]   # new tab (or the selected one); prints errors from the load
 
 clilk page tabs
 clilk page use --match "localhost:5173" [--focus]
 clilk page title
 clilk page console [--errors] [--network] [--console] [--clear] [--raw]   # one line per problem; --raw for every entry
 clilk page eval "redraw()"
-clilk page reload [--ignore-cache] [--clear-console]
+clilk page reload [--ignore-cache] [--clear-console]      # prints errors from the reload
 clilk page screenshot [file.png]
 
 clilk page diff --save-baseline
@@ -91,6 +94,8 @@ clilk page diff before.png after.png -o diff.png --json   # offline, no browser 
 
 clilk ctx detach browser             # ends the BiDi session, leaves Firefox open
 ```
+
+While attached, the bridge disables the browser cache for its session, like DevTools' "Disable cache": in a dev loop files change under the same URLs, and a stale page sends agents chasing ghosts. Set `contexts.browser.cache: default` to keep normal caching. `page open` and `page reload` wait for the load plus 500 ms (`--settle-ms`) and report the errors from that window.
 
 ## Linked assets: `clilk profile`
 

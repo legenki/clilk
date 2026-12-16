@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -274,6 +275,24 @@ func newPageConsoleCmd(opts *rootOptions) *cobra.Command {
 	return cmd
 }
 
+func printLoadErrors(out io.Writer, le browser.LoadErrors) {
+	if le.ErrorCount == 0 {
+		_, _ = fmt.Fprintf(out, "No errors during load (+%dms).\n", le.SettleMs)
+		return
+	}
+	_, _ = fmt.Fprintf(out, "%d problem(s) during load (+%dms):\n", le.ErrorCount, le.SettleMs)
+	for _, g := range le.Errors {
+		times := ""
+		if g.Count > 1 {
+			times = fmt.Sprintf("  (x%d)", g.Count)
+		}
+		_, _ = fmt.Fprintf(out, "  [%s] %s%s\n", consoleTag(g.Kind, g.Level), g.Text, times)
+		for _, r := range g.Related {
+			_, _ = fmt.Fprintf(out, "      related: %s\n", r)
+		}
+	}
+}
+
 func consoleTag(kind, level string) string {
 	tag := strings.ToUpper(level)
 	if kind == "network_http" || kind == "network_error" {
@@ -285,6 +304,7 @@ func consoleTag(kind, level string) string {
 func newPageOpenCmd(opts *rootOptions) *cobra.Command {
 	var here bool
 	var wait string
+	var settle int
 
 	cmd := &cobra.Command{
 		Use:   "open <url>",
@@ -304,7 +324,7 @@ func newPageOpenCmd(opts *rootOptions) *cobra.Command {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 
-			res, err := client.Open(ctx, browser.OpenRequest{URL: args[0], Here: here, Wait: wait})
+			res, err := client.Open(ctx, browser.OpenRequest{URL: args[0], Here: here, Wait: wait, SettleMs: settle})
 			if err != nil {
 				return err
 			}
@@ -312,11 +332,13 @@ func newPageOpenCmd(opts *rootOptions) *cobra.Command {
 				return output.WriteJSON(cmd.OutOrStdout(), res)
 			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Opened %s\n", res.URL)
+			printLoadErrors(cmd.OutOrStdout(), res.LoadErrors)
 			return nil
 		},
 	}
 
 	cmd.Flags().BoolVar(&here, "here", false, "Navigate the selected tab instead of opening a new one")
+	cmd.Flags().IntVar(&settle, "settle-ms", 0, "Keep collecting errors this long after load (default 500, -1 to skip)")
 	cmd.Flags().StringVar(&wait, "wait", "complete", "Wait readiness state: none, interactive, or complete")
 	return cmd
 }
@@ -325,6 +347,7 @@ func newPageReloadCmd(opts *rootOptions) *cobra.Command {
 	var ignoreCache bool
 	var wait string
 	var clearConsole bool
+	var settle int
 
 	cmd := &cobra.Command{
 		Use:   "reload",
@@ -346,6 +369,7 @@ func newPageReloadCmd(opts *rootOptions) *cobra.Command {
 				IgnoreCache:  ignoreCache,
 				Wait:         wait,
 				ClearConsole: clearConsole,
+				SettleMs:     settle,
 			})
 			if err != nil {
 				return err
@@ -358,6 +382,7 @@ func newPageReloadCmd(opts *rootOptions) *cobra.Command {
 			} else {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Reloaded selected tab.")
 			}
+			printLoadErrors(cmd.OutOrStdout(), res.LoadErrors)
 			return nil
 		},
 	}
@@ -365,6 +390,7 @@ func newPageReloadCmd(opts *rootOptions) *cobra.Command {
 	cmd.Flags().BoolVar(&ignoreCache, "ignore-cache", false, "Hard reload bypassing browser cache")
 	cmd.Flags().StringVar(&wait, "wait", "complete", "Wait readiness state: none, interactive, or complete")
 	cmd.Flags().BoolVar(&clearConsole, "clear-console", false, "Clear buffered console entries before reloading")
+	cmd.Flags().IntVar(&settle, "settle-ms", 0, "Keep collecting errors this long after load (default 500, -1 to skip)")
 	return cmd
 }
 

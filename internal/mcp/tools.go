@@ -114,26 +114,28 @@ func toolDefinitions() []ToolDefinition {
 		},
 		{
 			Name:        "linked_page_open",
-			Description: "Open a dev URL (e.g. http://localhost:5173) in a new Firefox tab, or in the selected tab with here=true, and select it. Only URLs allowed by contexts.browser.eval_allow can be opened.",
+			Description: "Open a dev URL (e.g. http://localhost:5173) in a new Firefox tab, or in the selected tab with here=true, and select it. Returns the errors the page produced while loading (JS exceptions, console errors, failed requests; grouped, plus a 500 ms settle window), so a separate linked_page_console call is usually not needed. Only URLs allowed by contexts.browser.eval_allow can be opened.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"url":  map[string]any{"type": "string", "description": "URL to open"},
-					"here": map[string]any{"type": "boolean", "description": "Navigate the selected tab instead of opening a new one"},
-					"wait": map[string]any{"type": "string", "description": "Wait state: none, interactive, or complete (default)"},
+					"url":       map[string]any{"type": "string", "description": "URL to open"},
+					"here":      map[string]any{"type": "boolean", "description": "Navigate the selected tab instead of opening a new one"},
+					"wait":      map[string]any{"type": "string", "description": "Wait state: none, interactive, or complete (default)"},
+					"settle_ms": map[string]any{"type": "integer", "description": "Keep collecting errors this long after load (default 500, -1 to skip)"},
 				},
 				"required": []string{"url"},
 			},
 		},
 		{
 			Name:        "linked_page_reload",
-			Description: "Reload the selected Firefox tab.",
+			Description: "Reload the selected Firefox tab (cache bypassed). Returns the errors produced during the reload, grouped, so a separate linked_page_console call is usually not needed.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"ignore_cache":  map[string]any{"type": "boolean", "description": "Bypass cache"},
 					"wait":          map[string]any{"type": "string", "description": "Wait state: none, interactive, or complete"},
 					"clear_console": map[string]any{"type": "boolean", "description": "Clear buffered console entries before reload"},
+					"settle_ms":     map[string]any{"type": "integer", "description": "Keep collecting errors this long after load (default 500, -1 to skip)"},
 				},
 			},
 		},

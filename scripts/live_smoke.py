@@ -186,6 +186,9 @@ def main():
         p, opened = clilk(proj, "page", "open", DEV_URL, "--json")
         check("page open dev URL in new tab", p.returncode == 0 and bool(opened) and opened.get("new_tab"),
               short(p.stdout or p.stderr))
+        check("page open returns the 3 load problems (no separate console call needed)",
+              (opened or {}).get("error_count") == 3,
+              "; ".join(short(g.get("text", ""), 60) for g in (opened or {}).get("errors", [])))
         time.sleep(1)
         p, title = clilk(proj, "page", "title", "--json")
         check("navigated to dev server", bool(title) and DEV_URL in title.get("url", ""),

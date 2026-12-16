@@ -25,6 +25,7 @@ type ConsoleEntry struct {
 }
 
 type ConsoleQueryOptions struct {
+	AfterID     uint64 // only entries added after this ID (see LastID)
 	ErrorsOnly  bool
 	NetworkOnly bool
 	ConsoleOnly bool
@@ -64,6 +65,11 @@ func (b *EventBuffer) Add(entry ConsoleEntry) {
 	b.byCtx[entry.Context] = list
 }
 
+// LastID is the ID of the most recent entry in any tab.
+func (b *EventBuffer) LastID() uint64 {
+	return b.seq.Load()
+}
+
 func (b *EventBuffer) Clear(contextID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -88,6 +94,9 @@ func (b *EventBuffer) Query(contextID string, opts ConsoleQueryOptions) []Consol
 
 	filtered := make([]ConsoleEntry, 0, len(src))
 	for _, e := range src {
+		if e.ID <= opts.AfterID {
+			continue
+		}
 		if opts.ErrorsOnly && e.Level != "error" {
 			continue
 		}

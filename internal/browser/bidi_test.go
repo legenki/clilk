@@ -105,6 +105,17 @@ func newMockBiDiServer(t *testing.T) *mockBiDiServer {
 				}
 				m.mu.Unlock()
 				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{"navigation": "nav-2", "url": p.URL}}
+				if strings.Contains(p.URL, "broken") {
+					// the page throws while loading: event arrives right after the navigation result
+					ctxID := p.Context
+					go func() {
+						time.Sleep(20 * time.Millisecond)
+						m.emitEvent("log.entryAdded", map[string]any{
+							"type": "javascript", "level": "error", "text": "TypeError: data.map is not a function",
+							"timestamp": time.Now().UnixMilli(), "source": map[string]any{"context": ctxID},
+						})
+					}()
+				}
 			case "browsingContext.activate":
 				var p struct{ Context string }
 				_ = json.Unmarshal(req.Params, &p)

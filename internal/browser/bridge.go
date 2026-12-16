@@ -97,15 +97,17 @@ type ConsoleResponse struct {
 }
 
 type OpenRequest struct {
-	URL  string `json:"url"`
-	Here bool   `json:"here,omitempty"` // navigate the selected tab instead of opening a new one
-	Wait string `json:"wait,omitempty"`
+	URL      string `json:"url"`
+	Here     bool   `json:"here,omitempty"` // navigate the selected tab instead of opening a new one
+	Wait     string `json:"wait,omitempty"`
+	SettleMs int    `json:"settle_ms,omitempty"` // extra wait for async errors after load (default 500, -1 none)
 }
 
 type OpenResponse struct {
 	Context string `json:"context"`
 	URL     string `json:"url"`
 	NewTab  bool   `json:"new_tab"`
+	LoadErrors
 }
 
 type ReloadRequest struct {
@@ -113,6 +115,7 @@ type ReloadRequest struct {
 	Wait         string `json:"wait,omitempty"`
 	ClearConsole bool   `json:"clear_console,omitempty"`
 	Context      string `json:"context,omitempty"`
+	SettleMs     int    `json:"settle_ms,omitempty"` // extra wait for async errors after load (default 500, -1 none)
 }
 
 type ScreenshotRequest struct {
@@ -443,6 +446,7 @@ func (s *BridgeServer) handleReload(w http.ResponseWriter, r *http.Request) {
 	if req.ClearConsole {
 		s.buf.Clear(ctxID)
 	}
+	mark := s.buf.LastID()
 	res, err := s.bidi.Reload(r.Context(), ctxID, req.IgnoreCache, req.Wait)
 	if err != nil {
 		writeBridgeError(w, http.StatusBadGateway, explainBiDiError(err))
@@ -451,6 +455,7 @@ func (s *BridgeServer) handleReload(w http.ResponseWriter, r *http.Request) {
 	if res.URL != "" {
 		s.setSelected(ctxID, res.URL)
 	}
+	res.LoadErrors = s.loadErrors(r.Context(), ctxID, mark, req.SettleMs)
 	writeBridgeJSON(w, http.StatusOK, res)
 }
 
@@ -479,13 +484,40 @@ func (s *BridgeServer) handleOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.buf.Clear(ctxID)
+	mark := s.buf.LastID()
 	res, err := s.bidi.Navigate(r.Context(), ctxID, req.URL, req.Wait)
 	if err != nil {
 		writeBridgeError(w, http.StatusBadGateway, explainBiDiError(err))
 		return
 	}
 	s.setSelected(ctxID, res.URL)
-	writeBridgeJSON(w, http.StatusOK, OpenResponse{Context: ctxID, URL: res.URL, NewTab: !req.Here})
+	writeBridgeJSON(w, http.StatusOK, OpenResponse{
+		Context: ctxID, URL: res.URL, NewTab: !req.Here,
+		LoadErrors: s.loadErrors(r.Context(), ctxID, mark, req.SettleMs),
+	})
+}
+
+// DefaultSettleMs is how long open/reload keep listening after the load event,
+// so errors from async work (fetch callbacks, module top-level await) count.
+const DefaultSettleMs = 500
+
+func (s *BridgeServer) loadErrors(ctx context.Context, contextID string, after uint64, settleMs int) LoadErrors {
+	switch {
+	case settleMs == 0:
+		settleMs = DefaultSettleMs
+	case settleMs < 0:
+		settleMs = 0
+	case settleMs > 10000:
+		settleMs = 10000
+	}
+	if settleMs > 0 {
+		select {
+		case <-time.After(time.Duration(settleMs) * time.Millisecond):
+		case <-ctx.Done():
+		}
+	}
+	groups := GroupEntries(s.buf.Query(contextID, ConsoleQueryOptions{AfterID: after, ErrorsOnly: true}))
+	return LoadErrors{ErrorCount: len(groups), Errors: groups, SettleMs: settleMs}
 }
 
 // explainBiDiError adds a next step to Firefox errors that come from trying to

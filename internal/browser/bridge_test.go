@@ -97,6 +97,13 @@ func TestBridgeServerAndClientRoundtrip(t *testing.T) {
 	if ev, err := client.Eval(ctx, EvalRequest{Expression: "1+1"}); err != nil || !ev.OK {
 		t.Fatalf("Eval in opened tab: %+v err=%v", ev, err)
 	}
+	if opened.ErrorCount != 0 || opened.SettleMs != DefaultSettleMs {
+		t.Fatalf("clean page should report no load errors: %+v", opened.LoadErrors)
+	}
+	broken, err := client.Open(ctx, OpenRequest{URL: "http://localhost:5173/broken", Here: true, SettleMs: 200})
+	if err != nil || broken.ErrorCount != 1 || broken.Errors[0].Text != "TypeError: data.map is not a function" {
+		t.Fatalf("open should return the load error: %+v err=%v", broken, err)
+	}
 	if _, err := client.Use(ctx, UseRequest{Match: "localhost:5173/sketch"}); err != nil {
 		t.Fatalf("Use match sketch: %v", err)
 	}
