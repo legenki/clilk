@@ -67,6 +67,12 @@ type BrowserContextConfig struct {
 	Enabled  bool   `yaml:"enabled"`
 	Protocol string `yaml:"protocol,omitempty"`
 	Port     int    `yaml:"port,omitempty"`
+	// EvalAllow limits page eval/screenshot to these origins
+	// (default: local dev hosts only; "*" disables the guard).
+	EvalAllow []string `yaml:"eval_allow,omitempty"`
+	// Profile is the Firefox profile directory used by --launch.
+	// Empty means a dedicated CLILK dev profile; "default" means your normal profile.
+	Profile string `yaml:"profile,omitempty"`
 }
 
 type AgentContextConfig struct {

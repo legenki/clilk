@@ -250,7 +250,7 @@ func readOnlyOpenAITools() []any {
 			"network_only": map[string]any{"type": "boolean"},
 			"limit":        map[string]any{"type": "integer"},
 		}, nil),
-		makeTool("linked_page_eval", "Evaluate a read-only JavaScript expression in the selected Firefox tab.", map[string]any{
+		makeTool("linked_page_eval", "Evaluate a JavaScript expression in the selected Firefox tab to inspect page state. Only works on tabs allowed by contexts.browser.eval_allow (local dev origins by default). Do not use it to modify the page.", map[string]any{
 			"expression": map[string]any{"type": "string"},
 		}, []string{"expression"}),
 	}

@@ -87,7 +87,7 @@ func toolDefinitions() []ToolDefinition {
 		},
 		{
 			Name:        "linked_page_eval",
-			Description: "Evaluate a JavaScript expression in the selected Firefox tab.",
+			Description: "Evaluate a JavaScript expression in the selected Firefox tab. Refused on tabs outside contexts.browser.eval_allow (local dev origins by default).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -125,7 +125,7 @@ func toolDefinitions() []ToolDefinition {
 		},
 		{
 			Name:        "linked_page_screenshot",
-			Description: "Capture a PNG screenshot of the selected Firefox tab and return it as an image content block (optionally saving to a file).",
+			Description: "Capture a PNG screenshot of the selected Firefox tab and return it as an image content block (optionally saving to a file). Refused on tabs outside contexts.browser.eval_allow.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

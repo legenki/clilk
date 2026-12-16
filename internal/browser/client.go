@@ -28,6 +28,7 @@ type AttachOptions struct {
 	Port       int
 	Match      string
 	Launch     bool
+	Profile    string // Firefox profile for Launch: "" dedicated dev profile, "default", or a dir
 	Executable string // optional override (defaults to os.Executable())
 }
 
@@ -259,7 +260,7 @@ func Attach(projectRoot string, opts AttachOptions) (*AttachResult, error) {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	if !tcpReachable(addr, 500*time.Millisecond) {
 		if opts.Launch {
-			if err := LaunchFirefox(port); err != nil {
+			if err := LaunchFirefox(port, opts.Profile); err != nil {
 				return nil, err
 			}
 			deadline := time.Now().Add(8 * time.Second)

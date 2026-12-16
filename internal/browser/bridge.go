@@ -33,6 +33,9 @@ type BridgeConfig struct {
 	ProjectRoot string
 	WSURL       string
 	SocketPath  string
+	// EvalAllow restricts eval and screenshots to matching page origins.
+	// Empty means DefaultEvalAllow (local dev origins only).
+	EvalAllow []string
 }
 
 type TabInfo struct {
@@ -355,6 +358,10 @@ func (s *BridgeServer) handleEval(w http.ResponseWriter, r *http.Request) {
 		writeBridgeError(w, http.StatusNotFound, err)
 		return
 	}
+	if err := s.guard(r.Context(), ctxID); err != nil {
+		writeBridgeError(w, http.StatusForbidden, err)
+		return
+	}
 	res, err := s.bidi.Evaluate(r.Context(), ctxID, req.Expression, req.AwaitPromise)
 	if err != nil {
 		writeBridgeError(w, http.StatusBadGateway, err)
@@ -419,6 +426,10 @@ func (s *BridgeServer) handleScreenshot(w http.ResponseWriter, r *http.Request) 
 	ctxID, err := s.resolveContext(r.Context(), req.Context)
 	if err != nil {
 		writeBridgeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err := s.guard(r.Context(), ctxID); err != nil {
+		writeBridgeError(w, http.StatusForbidden, err)
 		return
 	}
 	pngBytes, err := s.bidi.CaptureScreenshot(r.Context(), ctxID)
@@ -540,6 +551,25 @@ func (s *BridgeServer) resolveContext(ctx context.Context, explicit string) (str
 	}
 	s.setSelected(tree[0].Context, tree[0].URL)
 	return tree[0].Context, nil
+}
+
+// guard refuses actions on tabs whose URL is outside the eval allowlist.
+// The URL is read fresh from the browser so a tab that navigated away from a
+// dev server (e.g. to a signed-in site) is no longer reachable.
+func (s *BridgeServer) guard(ctx context.Context, contextID string) error {
+	tree, err := s.bidi.GetTree(ctx)
+	if err != nil {
+		return fmt.Errorf("check tab URL: %w", err)
+	}
+	for _, c := range tree {
+		if c.Context == contextID {
+			if URLAllowed(c.URL, s.cfg.EvalAllow) {
+				return nil
+			}
+			return &ErrNotAllowed{URL: c.URL, Patterns: s.cfg.EvalAllow}
+		}
+	}
+	return errors.New("selected tab is no longer open; run 'clilk page tabs'")
 }
 
 func (s *BridgeServer) setSelected(contextID, url string) {

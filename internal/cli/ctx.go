@@ -10,6 +10,7 @@ import (
 
 	"github.com/legenki/clilk/internal/agent"
 	"github.com/legenki/clilk/internal/browser"
+	"github.com/legenki/clilk/internal/config"
 	"github.com/legenki/clilk/internal/output"
 	"github.com/legenki/clilk/internal/proc"
 	"github.com/legenki/clilk/internal/state"
@@ -146,6 +147,7 @@ func newCtxAttachCmd(opts *rootOptions) *cobra.Command {
 	var port int
 	var match string
 	var launch bool
+	var firefoxProfile string
 
 	var model string
 	var baseURL string
@@ -168,11 +170,18 @@ func newCtxAttachCmd(opts *rootOptions) *cobra.Command {
 
 			switch args[0] {
 			case "browser":
+				profile := firefoxProfile
+				if profile == "" {
+					if cfg, cerr := config.Load(dir); cerr == nil && cfg.Contexts.Browser != nil {
+						profile = cfg.Contexts.Browser.Profile
+					}
+				}
 				res, err := browser.Attach(dir, browser.AttachOptions{
-					Host:   host,
-					Port:   port,
-					Match:  match,
-					Launch: launch,
+					Host:    host,
+					Port:    port,
+					Match:   match,
+					Launch:  launch,
+					Profile: profile,
 				})
 				if err != nil {
 					return err
@@ -250,7 +259,8 @@ func newCtxAttachCmd(opts *rootOptions) *cobra.Command {
 	cmd.Flags().StringVar(&host, "host", "", "Firefox remote debugging host (default 127.0.0.1)")
 	cmd.Flags().IntVar(&port, "port", 0, "Remote debugging port (browser) or expected TCP port (proc)")
 	cmd.Flags().StringVar(&match, "match", "", "Immediately select tab matching URL or title substring")
-	cmd.Flags().BoolVar(&launch, "launch", false, "Launch Firefox with --remote-debugging-port if not running")
+	cmd.Flags().BoolVar(&launch, "launch", false, "Launch Firefox with --remote-debugging-port if not running (uses a dedicated dev profile)")
+	cmd.Flags().StringVar(&firefoxProfile, "firefox-profile", "", "Profile for --launch: a directory, or 'default' for your everyday profile (not recommended)")
 
 	cmd.Flags().StringVar(&model, "model", "", "Agent model name override")
 	cmd.Flags().StringVar(&baseURL, "base-url", "", "Agent OpenAI-compatible API base URL override")

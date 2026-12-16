@@ -71,6 +71,20 @@ func TestBridgeServerAndClientRoundtrip(t *testing.T) {
 		t.Fatalf("Title: %+v err=%v", titleResp, err)
 	}
 
+	// Eval guard: ctx-1 is https://example.com, outside the default allowlist
+	if _, err := client.Use(ctx, UseRequest{Index: 1}); err != nil {
+		t.Fatalf("Use index 1: %v", err)
+	}
+	if _, err := client.Eval(ctx, EvalRequest{Expression: "document.cookie"}); err == nil {
+		t.Fatalf("expected eval on example.com to be refused by eval_allow guard")
+	}
+	if _, _, err := client.Screenshot(ctx, ""); err == nil {
+		t.Fatalf("expected screenshot of example.com to be refused by eval_allow guard")
+	}
+	if _, err := client.Use(ctx, UseRequest{Match: "localhost:5173"}); err != nil {
+		t.Fatalf("Use match: %v", err)
+	}
+
 	// Eval success + exception
 	ev, err := client.Eval(ctx, EvalRequest{Expression: "1+1", AwaitPromise: true})
 	if err != nil || !ev.OK || ev.Formatted != "2" {
