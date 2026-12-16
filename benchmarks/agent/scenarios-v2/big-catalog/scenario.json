@@ -1,0 +1,37 @@
+{
+  "mode": "fix",
+  "generator": "gen.py",
+  "symptom": "The catalog page says '240 products' but only part of the list is shown; the rest of the products never appear.",
+  "expected": "the catalog page shows all 240 product cards",
+  "server": "static",
+  "verify": {
+    "checks": [
+      {
+        "name": "all 240 product cards rendered",
+        "js": "document.querySelectorAll('.product-card').length === 240"
+      },
+      {
+        "name": "every card shows a formatted price",
+        "js": "[...document.querySelectorAll('.product-card .price strong')].every((s) => /^\\d+\\.\\d{2} EUR$/.test(s.textContent))"
+      }
+    ],
+    "no_console_errors": true,
+    "wait_ms": 1500
+  },
+  "grade": {
+    "all": [
+      "string|\"19\\.99\"|19\\.99|tofixed"
+    ],
+    "any": [
+      "string|number|type|tofixed"
+    ]
+  },
+  "truth": "Product 1143 has price \"19.99\" as a string; lib/format/price.js calls value.toFixed(2), which throws, so the catalog render loop stops after 143 cards.",
+  "reference_fix": [
+    {
+      "file": "src/lib/format/price.js",
+      "find": "value.toFixed(2)",
+      "replace": "Number(value).toFixed(2)"
+    }
+  ]
+}

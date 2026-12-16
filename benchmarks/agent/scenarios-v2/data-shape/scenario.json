@@ -1,0 +1,32 @@
+{
+  "symptom": "The Sketches list on the page is empty; it should show three sketches.",
+  "server": "static",
+  "grade": {
+    "all": [
+      "map|items|array"
+    ],
+    "any": [
+      "not a function|items|object|shape|format|version"
+    ]
+  },
+  "truth": "sketches.json is an object {version, items: [...]}, but app.js calls data.map, which throws TypeError: data.map is not a function.",
+  "mode": "fix",
+  "expected": "the Sketches list shows all three sketches",
+  "verify": {
+    "checks": [
+      {
+        "name": "three sketches listed",
+        "js": "document.querySelectorAll('#list li').length === 3"
+      }
+    ],
+    "no_console_errors": true,
+    "wait_ms": 800
+  },
+  "reference_fix": [
+    {
+      "file": "app.js",
+      "find": "data.map(",
+      "replace": "data.items.map("
+    }
+  ]
+}

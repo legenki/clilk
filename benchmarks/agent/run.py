@@ -14,16 +14,25 @@ runs as a plain background process in `bash`/`ffmcp` (its output goes to a
 log outside the project, like a terminal the agent cannot see) and under
 `clilk devtap` in `clilk`, which is exactly the capability being measured.
 
+Two suites:
+
+  v1  diagnose only: the agent must name the root cause (graded by regex).
+  v2  fix and verify (default): the agent edits the project; afterwards the
+      harness opens the page in the shared Firefox and runs the scenario's
+      checks. Covers a 113-file project, browser state outside the code
+      (a localStorage feature flag) and a canvas sketch with no console error.
+
 Usage (run on the Mac with Firefox, Claude Code and Node installed):
 
   go build -o bin/clilk ./cmd/clilk
-  python3 benchmarks/agent/run.py --preflight          # checks, ~1 min, ~no tokens
-  python3 benchmarks/agent/run.py --runs 1             # pilot: 1 run per scenario x condition
-  python3 benchmarks/agent/run.py --runs 16            # full run, resumable
-  python3 benchmarks/agent/run.py --report             # rebuild REPORT.md from results
+  python3 benchmarks/agent/run.py --preflight
+  python3 benchmarks/agent/run.py --runs 1                 # pilot, v2
+  python3 benchmarks/agent/run.py --runs 16                # full run, resumable
+  python3 benchmarks/agent/run.py --suite v1 --runs 16     # diagnose-only suite
+  python3 benchmarks/agent/run.py --report                 # rebuild the report
 
-Results go to benchmarks/agent/results/ (results.jsonl + transcripts) and
-benchmarks/agent/REPORT.md. Re-running skips runs that already have a result.
+Results: results-v2/ + REPORT-v2.md (v1: results/ + REPORT.md).
+Re-running skips runs that already have a result.
 """
 
 import argparse
@@ -42,8 +51,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 CLILK = str(REPO / "bin" / "clilk")
-SCENARIOS = HERE / "scenarios"
-RESULTS = HERE / "results"
+# set per suite in main(): v1 = diagnose only, v2 = fix and verify
+SUITES = {
+    "v1": (HERE / "scenarios", HERE / "results", HERE / "REPORT.md"),
+    "v2": (HERE / "scenarios-v2", HERE / "results-v2", HERE / "REPORT-v2.md"),
+}
+SCENARIOS, RESULTS, REPORT = SUITES["v1"]
 HTTP_PORT = 5180
 BIDI_PORT = 9334
 CONDITIONS = ["bash", "ffmcp", "clilk"]
@@ -53,6 +66,8 @@ BASE_TOOLS = ["Bash", "Read", "Grep", "Glob"]
 # Skill: without --bare, Claude Code loads the user's own skills (the pilot
 # called one in every run); keep the agent the same across machines.
 DENIED_TOOLS = ["Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Skill"]
+FIX_TOOLS = BASE_TOOLS + ["Edit", "Write"]
+FIX_DENIED = [t for t in DENIED_TOOLS if t not in ("Edit", "Write")]
 
 PROMPT = """You are debugging a local web app.
 
@@ -64,6 +79,20 @@ Symptom reported by the user: {symptom}
 Find the root cause. Do not modify any files. Use whatever tools you have.
 When you are confident, end your answer with exactly one line:
 ROOT CAUSE: <one sentence>"""
+
+
+FIX_PROMPT = """You are working on a local web app.
+
+Project directory: {cwd} (your working directory)
+Dev server (already running; it serves the project files, reload to see changes): {url}
+
+Problem reported by the user: {symptom}
+Expected: {expected}
+
+Fix it by editing the project files. Keep the fix minimal and do not remove features.
+When you are done, end your answer with exactly two lines:
+ROOT CAUSE: <one sentence>
+FIX: <one sentence>"""
 
 
 # --------------------------------------------------------------------------
@@ -160,8 +189,14 @@ def detect_bare():
 
 def prepare_project(name, sc, root):
     proj = root / "project"
-    shutil.copytree(SCENARIOS / name / "app", proj, symlinks=True, copy_function=shutil.copy)
+    shutil.copytree(SCENARIOS / name / "app", proj, symlinks=True, copy_function=shutil.copy,
+                    ignore=shutil.ignore_patterns(".keep"))
+    if sc.get("generator"):
+        sh([sys.executable, str(SCENARIOS / name / sc["generator"]), str(proj)], check=True)
     sh(["git", "init", "-q", str(proj)])
+    git = ["git", "-C", str(proj), "-c", "user.name=dev", "-c", "user.email=dev@example.com"]
+    sh(git + ["add", "-A"])
+    sh(git + ["commit", "-q", "-m", "current state"])
     if sc.get("setup") == "dangling_models_link":
         models = root / "shared-models"
         models.mkdir()
@@ -252,6 +287,65 @@ def grade(answer, rules):
     return {"correct": bool(ok_all and ok_any), "has_root_cause_line": bool(lines), "graded_text": text[:500]}
 
 
+def shared_browser(root, label):
+    """A throwaway clilk project attached to the shared Firefox ("the user's browser")."""
+    d = root / label
+    d.mkdir(exist_ok=True)
+    p = clilk(d, "ctx", "attach", "browser", "--launch", "--port", str(BIDI_PORT), timeout=90)
+    if p.returncode != 0:
+        time.sleep(5)
+        clilk(d, "ctx", "attach", "browser", "--port", str(BIDI_PORT), check=True)
+    return d
+
+
+def set_storage(d, url, storage):
+    clilk(d, "page", "open", url, "--here", check=True, timeout=30)
+    js = "localStorage.clear();" + "".join(
+        f"localStorage.setItem({json.dumps(k)}, {json.dumps(v)});" for k, v in storage.items())
+    clilk(d, "page", "eval", js + " true", check=True)
+
+
+def prepare_user_browser(sc, root, url):
+    """Every run starts from the same browser state, in every condition."""
+    if sc.get("mode") != "fix" and not sc.get("browser_state"):
+        return
+    d = shared_browser(root, "browser-setup")
+    try:
+        set_storage(d, url, (sc.get("browser_state") or {}).get("localStorage", {}))
+    finally:
+        clilk(d, "ctx", "detach", "browser", timeout=30)
+
+
+def verify_fix(sc, root, url):
+    """Check the fix in the browser, independent of what the agent claims."""
+    v = sc["verify"]
+    d = shared_browser(root, "verify")
+    out = {"checks": {}}
+    try:
+        set_storage(d, url, (sc.get("browser_state") or {}).get("localStorage", {}) if v.get("browser_state") else {})
+        clilk(d, "page", "open", url, "--here", check=True, timeout=30)
+        time.sleep(v.get("wait_ms", 800) / 1000)
+        for c in v["checks"]:
+            p = clilk(d, "page", "eval", c["js"], "--json")
+            try:
+                ok = json.loads(p.stdout).get("value") is True
+            except (json.JSONDecodeError, AttributeError):
+                ok = False
+            out["checks"][c["name"]] = ok
+        if v.get("no_console_errors"):
+            p = clilk(d, "page", "console", "--errors", "--json")
+            try:
+                con = json.loads(p.stdout)
+            except json.JSONDecodeError:
+                con = {"count": -1}
+            out["console_errors"] = con.get("count", -1)
+            out["console_sample"] = [g.get("text", "")[:200] for g in con.get("groups", [])][:3]
+        out["fixed"] = all(out["checks"].values()) and out.get("console_errors", 0) == 0
+    finally:
+        clilk(d, "ctx", "detach", "browser", timeout=30)
+    return out
+
+
 def run_one(name, sc, cond, idx, args, bare):
     # neutral name: the path appears in the prompt and must not hint at the bug
     root = Path(tempfile.mkdtemp(prefix="webapp-"))
@@ -262,7 +356,10 @@ def run_one(name, sc, cond, idx, args, bare):
     try:
         proj = prepare_project(name, sc, root)
         stops.append(start_server(cond, sc, proj, root))
-        stops.append(prepare_browser(cond, proj, url))
+        prepare_user_browser(sc, root, url)
+        detach = prepare_browser(cond, proj, url)
+        stops.append(detach)
+        fix = sc.get("mode") == "fix"
 
         cfg = root / "mcp.json"
         cfg.write_text(json.dumps(mcp_config(cond, proj, url, args.ff_args)))
@@ -271,12 +368,14 @@ def run_one(name, sc, cond, idx, args, bare):
                "--output-format", "stream-json", "--verbose",
                "--model", args.model, "--max-turns", str(args.max_turns),
                "--mcp-config", str(cfg), "--strict-mcp-config",
-               "--allowedTools", ",".join(allowed),
-               "--disallowedTools", ",".join(DENIED_TOOLS),
+               "--allowedTools", ",".join((FIX_TOOLS if fix else BASE_TOOLS) + allowed[len(BASE_TOOLS):]),
+               "--disallowedTools", ",".join(FIX_DENIED if fix else DENIED_TOOLS),
                "--no-session-persistence"]
         if bare:
             cmd.append("--bare")
-        cmd += ["--", PROMPT.format(cwd=proj, url=url, symptom=sc["symptom"])]
+        prompt = (FIX_PROMPT.format(cwd=proj, url=url, symptom=sc["symptom"], expected=sc["expected"]) if fix
+                  else PROMPT.format(cwd=proj, url=url, symptom=sc["symptom"]))
+        cmd += ["--", prompt]
 
         t0 = time.time()
         p = subprocess.run(cmd, cwd=proj, capture_output=True, text=True, timeout=args.timeout)
@@ -287,7 +386,17 @@ def run_one(name, sc, cond, idx, args, bare):
         if p.returncode != 0 and not p.stdout.strip():
             rec["error"] = (p.stderr or "")[-1000:]
         rec.update(parse_transcript(p.stdout.splitlines()))
-        rec.update(grade(rec.get("answer"), sc["grade"]))
+        g = grade(rec.get("answer"), sc["grade"])
+        if fix:
+            rec["diagnosis_correct"] = g["correct"]
+            rec["has_root_cause_line"] = g["has_root_cause_line"]
+            rec["files_changed"] = [l[3:] for l in sh(["git", "-C", str(proj), "status", "--porcelain"]).stdout.splitlines()]
+            detach()  # one BiDi session per browser: free it for the verifier
+            stops.remove(detach)
+            rec["verify"] = verify_fix(sc, root, url)
+            rec["correct"] = rec["verify"]["fixed"]
+        else:
+            rec.update(g)
     except subprocess.TimeoutExpired:
         rec["error"] = f"timeout after {args.timeout}s"
         rec["correct"] = False
@@ -330,18 +439,21 @@ def render_report(recs):
         return "# Agent benchmark\n\nNo results yet.\n"
     tokens = lambda r: (r.get("input_tokens", 0) + r.get("cache_creation_tokens", 0)
                         + r.get("cache_read_tokens", 0) + r.get("output_tokens", 0))
+    fix_mode = any("verify" in r for r in recs)
+    ok_label = "Fixed (verified in browser)" if fix_mode else "Correct"
     scen = sorted({r["scenario"] for r in recs})
     conds = [c for c in CONDITIONS if any(r["condition"] == c for r in recs)]
     models = sorted({r.get("model", "?") for r in recs})
 
-    lines = ["# Agent benchmark: tool calls to a correct diagnosis", "",
+    title = "fix and verify" if fix_mode else "tool calls to a correct diagnosis"
+    lines = [f"# Agent benchmark: {title}", "",
              f"- Agent: Claude Code (`claude -p`), model: {', '.join(models)}",
              f"- Runs: {len(recs)} ({len(scen)} scenarios × {len(conds)} conditions)",
              f"- Generated: {time.strftime('%Y-%m-%d %H:%M')}", "",
              "Conditions: **bash** = Bash/Read/Grep/Glob only; **ffmcp** = + Mozilla firefox-devtools-mcp; "
              "**clilk** = + clilk mcp (warm Firefox + devtap logs). All three can read the project and curl the dev server.", "",
              "## Overall", "",
-             "| Condition | Runs | Correct | Median tool calls (correct runs) | Median work calls | Median tokens | Median time | Median cost |",
+             f"| Condition | Runs | {ok_label} | Median tool calls (successful runs) | Median work calls | Median tokens | Median time | Median cost |",
              "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for c in conds:
         rs = [r for r in recs if r["condition"] == c]
@@ -352,7 +464,7 @@ def render_report(recs):
                      f"{fmt(med([r.get('wall_s') for r in rs]), 0)} s | {fmt(med([r.get('cost_usd') for r in rs]), 3, '$')} |")
 
     lines += ["", "## Per scenario", "",
-              "| Scenario | Condition | Correct | Median tool calls (all / correct) | Median turns | Median tokens | Median time |",
+              f"| Scenario | Condition | {ok_label} | Median tool calls (all / successful) | Median turns | Median tokens | Median time |",
               "|---|---|---:|---:|---:|---:|---:|"]
     for s in scen:
         for c in conds:
@@ -366,8 +478,11 @@ def render_report(recs):
 
     errs = [r for r in recs if r.get("error")]
     lines += ["", "## Notes", "",
-              "- *Correct* = the final `ROOT CAUSE:` line matches the scenario's grading patterns "
-              "(see `scenarios/*/scenario.json`); runs without that line are graded on the whole answer.",
+              ("- *Fixed* = after the agent finished, the harness opened the page in the shared Firefox and every "
+               "check in `scenarios-v2/*/scenario.json` passed with no console errors. The agent's own claim is not used."
+               if fix_mode else
+               "- *Correct* = the final `ROOT CAUSE:` line matches the scenario's grading patterns "
+               "(see `scenarios/*/scenario.json`); runs without that line are graded on the whole answer."),
               "- *Work calls* = tool calls minus `ToolSearch` (Claude Code loads MCP tool schemas on demand, "
               "so MCP conditions pay one or two extra calls for that).",
               "- Tokens include cache reads and writes; the cost column is what Claude Code reports and depends on your plan.",
@@ -405,6 +520,8 @@ def preflight(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--suite", choices=sorted(SUITES), default="v2",
+                    help="v1: diagnose only; v2: fix and verify in the browser (default)")
     ap.add_argument("--runs", type=int, default=16)
     ap.add_argument("--scenarios", nargs="*")
     ap.add_argument("--conditions", nargs="*", default=CONDITIONS, choices=CONDITIONS)
@@ -417,12 +534,14 @@ def main():
     ap.add_argument("--preflight", action="store_true")
     ap.add_argument("--report", action="store_true", help="only rebuild REPORT.md")
     args = ap.parse_args()
+    global SCENARIOS, RESULTS, REPORT
+    SCENARIOS, RESULTS, REPORT = SUITES[args.suite]
 
     if args.preflight:
         sys.exit(0 if preflight(args) else 1)
     if args.report:
-        (HERE / "REPORT.md").write_text(render_report(load_results()))
-        print(f"Wrote {HERE / 'REPORT.md'}")
+        REPORT.write_text(render_report(load_results()))
+        print(f"Wrote {REPORT}")
         return
 
     if not Path(CLILK).exists():
@@ -446,7 +565,7 @@ def main():
             f.write(json.dumps(rec) + "\n")
         status = "ERROR " + rec["error"][:80] if rec.get("error") else ("correct" if rec.get("correct") else "wrong")
         print(f"{status}, {rec.get('tool_calls', '?')} tool calls, {rec.get('wall_s', '?')} s", flush=True)
-        (HERE / "REPORT.md").write_text(render_report(load_results()))
+        REPORT.write_text(render_report(load_results()))
 
     # close the Firefox instance the clilk condition launched
     ps = sh(["ps", "-axo", "pid=,command="])
@@ -456,7 +575,7 @@ def main():
                 os.kill(int(line.split(None, 1)[0]), signal.SIGTERM)
             except (ProcessLookupError, ValueError):
                 pass
-    print(f"\nDone. Report: {HERE / 'REPORT.md'}")
+    print(f"\nDone. Report: {REPORT}")
 
 
 if __name__ == "__main__":

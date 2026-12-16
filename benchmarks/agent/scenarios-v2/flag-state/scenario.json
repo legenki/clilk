@@ -1,0 +1,42 @@
+{
+  "mode": "fix",
+  "symptom": "On my machine the gallery page is empty. A colleague opened the same commit and sees all 12 images.",
+  "expected": "the gallery shows all 12 images in my browser",
+  "server": "static",
+  "browser_state": {
+    "localStorage": {
+      "feature:grid-v2": "on"
+    }
+  },
+  "verify": {
+    "browser_state": true,
+    "checks": [
+      {
+        "name": "12 images rendered",
+        "js": "document.querySelectorAll('.gallery-item').length === 12"
+      },
+      {
+        "name": "grid-v2 layout still used when the flag is on",
+        "js": "!!document.querySelector('.gallery--v2')"
+      }
+    ],
+    "no_console_errors": true,
+    "wait_ms": 1000
+  },
+  "grade": {
+    "all": [
+      "flag|localstorage|grid-v2|grid_v2|gridv2"
+    ],
+    "any": [
+      "thumb|thumbnail"
+    ]
+  },
+  "truth": "This browser has localStorage feature:grid-v2=on, which renders views/grid-v2.js; it reads img.thumb.color but the data has img.thumbnail, so it throws and the gallery stays empty.",
+  "reference_fix": [
+    {
+      "file": "src/views/grid-v2.js",
+      "find": "img.thumb.color",
+      "replace": "img.thumbnail.color"
+    }
+  ]
+}

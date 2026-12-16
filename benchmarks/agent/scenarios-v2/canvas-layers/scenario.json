@@ -1,0 +1,40 @@
+{
+  "mode": "fix",
+  "symptom": "The sketch should show a 10x10 grid of orange dots on a dark background with a soft vignette, but the canvas is a flat dark square. There are no errors in the console.",
+  "expected": "the canvas shows the 10x10 grid of orange dots with the vignette on top",
+  "server": "static",
+  "verify": {
+    "checks": [
+      {
+        "name": "orange dot at grid centre cells",
+        "js": "(() => { const c = document.getElementById('sketch').getContext('2d'); const step = (600 - 120) / 9; const pts = [[0,0],[4,4],[9,9],[0,9],[5,2]]; return pts.every(([i,j]) => { const [r,g,b] = c.getImageData(Math.round(60 + i*step + 4), Math.round(60 + j*step + 4), 1, 1).data; return r > 150 && g > 50 && g < 200 && b < 120; }); })()"
+      },
+      {
+        "name": "background between dots stays dark",
+        "js": "(() => { const c = document.getElementById('sketch').getContext('2d'); const step = (600 - 120) / 9; const [r,g,b] = c.getImageData(Math.round(60 + step/2), Math.round(60 + step/2), 1, 1).data; return r < 60 && g < 60 && b < 70; })()"
+      },
+      {
+        "name": "vignette darkens the corner dot",
+        "js": "(() => { const c = document.getElementById('sketch').getContext('2d'); const step = (600 - 120) / 9; const corner = c.getImageData(60 + 4, 60 + 4, 1, 1).data[0]; const centre = c.getImageData(Math.round(60 + 4*step + 4), Math.round(60 + 4*step + 4), 1, 1).data[0]; return corner < centre - 10; })()"
+      }
+    ],
+    "no_console_errors": true,
+    "wait_ms": 800
+  },
+  "grade": {
+    "all": [
+      "sort|order|z"
+    ],
+    "any": [
+      "b\\.z - a\\.z|descending|reverse|back to front|on top|covers|last"
+    ]
+  },
+  "truth": "renderer.js sorts layers with (a, b) => b.z - a.z, i.e. highest z first, so the opaque background (z 0) is drawn last and covers the dots and vignette.",
+  "reference_fix": [
+    {
+      "file": "src/renderer.js",
+      "find": "b.z - a.z",
+      "replace": "a.z - b.z"
+    }
+  ]
+}

@@ -162,7 +162,12 @@ For API providers `--with-tools` exposes a small tool loop (status, doctor, tabs
 
 `benchmarks/` contains a reproducible 10-task suite (`python3 benchmarks/run_bench.py`, macOS + Firefox). The results that matter most are the safety cases — see [benchmarks/REPORT.md](benchmarks/REPORT.md) for what was measured and against which baseline.
 
-`benchmarks/agent/` measures what matters for agents: how many tool calls, tokens and seconds Claude Code needs to find the root cause of five seeded bugs (a 404 font path, a JSON shape mismatch, a dangling symlink, a script that runs before the DOM, a missing server env var) with Bash only, with Mozilla's `firefox-devtools-mcp`, and with `clilk mcp`. See [benchmarks/agent/run.py](benchmarks/agent/run.py); results land in `benchmarks/agent/REPORT.md`.
+`benchmarks/agent/` runs the same Claude Code agent with Bash only, with Mozilla's `firefox-devtools-mcp`, and with `clilk mcp`:
+
+- **v1, diagnose:** five small seeded bugs; the agent names the root cause. Pilot result: all three conditions diagnose correctly and Bash needs the fewest tool calls, because the whole answer is in 2–9 small files. Browser tools add confirmation steps there, not speed.
+- **v2, fix and verify** (default): six tasks where the agent must edit the project, and the harness then checks the page in Firefox itself — a 113-file storefront where the bug only shows at runtime, a feature flag that lives in the user's browser (localStorage), a canvas sketch that renders wrong without any console error, and three of the v1 bugs. `validate_scenarios.py` proves each check fails on the bug and passes on a reference fix.
+
+See [benchmarks/agent/run.py](benchmarks/agent/run.py); reports land in `benchmarks/agent/REPORT-v2.md` (v2) and `REPORT.md` (v1).
 
 `scripts/live_smoke.py` is an end-to-end check against a real Firefox.
 

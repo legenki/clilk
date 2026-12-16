@@ -1,0 +1,7 @@
+body { font-family: system-ui, sans-serif; margin: 2rem; background: #fafafa; }
+.gallery { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+.gallery--v2 { display: flex; gap: 1rem; align-items: flex-start; }
+.gallery-col { flex: 1; display: grid; gap: 1rem; }
+.gallery-item { margin: 0; }
+.thumb { height: 140px; border-radius: 8px; }
+figcaption { font-size: .85rem; margin-top: .3rem; color: #555; }

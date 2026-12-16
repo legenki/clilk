@@ -1,0 +1,32 @@
+{
+  "symptom": "Clicking the +1 button does nothing; the counter stays at 0.",
+  "server": "static",
+  "grade": {
+    "all": [
+      "head|before|defer|domcontentloaded|null|not (yet )?(exist|loaded|parsed|available)"
+    ],
+    "any": [
+      "defer|domcontentloaded|before|head|parsed|loaded"
+    ]
+  },
+  "truth": "counter.js is loaded in <head> without defer, so getElementById('inc') returns null and addEventListener throws.",
+  "mode": "fix",
+  "expected": "clicking +1 increments the counter",
+  "verify": {
+    "checks": [
+      {
+        "name": "click increments counter",
+        "js": "(() => { document.getElementById('inc').click(); return document.getElementById('value').textContent === '1'; })()"
+      }
+    ],
+    "no_console_errors": true,
+    "wait_ms": 500
+  },
+  "reference_fix": [
+    {
+      "file": "index.html",
+      "find": "<script src=\"/counter.js\"></script>",
+      "replace": "<script src=\"/counter.js\" defer></script>"
+    }
+  ]
+}

@@ -1,3 +1,5 @@
 results/transcripts/
+results-v2/transcripts/
 results-*/
+!results-v2/
 __pycache__/

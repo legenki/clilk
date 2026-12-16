@@ -1,0 +1,14 @@
+/* Toast notifications stack in the bottom-right corner. */
+.toast-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 1.5rem;
+  gap: .5rem;
+}
+.toast { padding: .7rem 1rem; border-radius: 8px; background: #212529; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+.toast--error { background: #c92a2a; }

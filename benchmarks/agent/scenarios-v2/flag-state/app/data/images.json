@@ -1,0 +1,110 @@
+[
+ {
+  "id": 1,
+  "title": "Flow field",
+  "thumbnail": {
+   "color": "#8e62a1",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 2,
+  "title": "Reaction diffusion",
+  "thumbnail": {
+   "color": "#e2484e",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 3,
+  "title": "Voronoi bloom",
+  "thumbnail": {
+   "color": "#c55499",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 4,
+  "title": "Truchet tiles",
+  "thumbnail": {
+   "color": "#d14abd",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 5,
+  "title": "Perlin waves",
+  "thumbnail": {
+   "color": "#724552",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 6,
+  "title": "Boids",
+  "thumbnail": {
+   "color": "#aba74d",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 7,
+  "title": "L-system fern",
+  "thumbnail": {
+   "color": "#7953c9",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 8,
+  "title": "Moire rings",
+  "thumbnail": {
+   "color": "#a84bcc",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 9,
+  "title": "Hex lattice",
+  "thumbnail": {
+   "color": "#5b75dd",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 10,
+  "title": "Wave collapse",
+  "thumbnail": {
+   "color": "#dcd14b",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 11,
+  "title": "Spirograph",
+  "thumbnail": {
+   "color": "#cfd1a1",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 12,
+  "title": "Metaballs",
+  "thumbnail": {
+   "color": "#487447",
+   "w": 320,
+   "h": 240
+  }
+ }
+]

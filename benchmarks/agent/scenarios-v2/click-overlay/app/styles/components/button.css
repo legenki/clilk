@@ -1,0 +1,4 @@
+.btn { display: inline-flex; align-items: center; gap: .4rem; padding: .55rem 1.1rem; border: 0; border-radius: 8px; cursor: pointer; font: inherit; }
+.btn-primary { background: #3b5bdb; color: #fff; }
+.btn-primary:hover { background: #364fc7; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
