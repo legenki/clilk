@@ -1,0 +1,5 @@
+/bin/
+/clilk
+.DS_Store
+.clilk/
+clilk.local.yaml
