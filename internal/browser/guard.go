@@ -23,7 +23,7 @@ var DefaultEvalAllow = []string{
 	"*.localhost",
 	"*.test",
 	"file:",
-	"about:",
+	"about:blank",
 }
 
 // URLAllowed reports whether rawURL matches one of the allow patterns.
@@ -31,6 +31,7 @@ var DefaultEvalAllow = []string{
 // Pattern forms:
 //
 //	"*"            any page
+//	"about:blank"  exactly this URL
 //	"file:"        any URL with that scheme (pattern ends with ':')
 //	"localhost"    exact host, any port
 //	"localhost:5173" exact host and port
@@ -53,6 +54,8 @@ func URLAllowed(rawURL string, patterns []string) bool {
 		case p == "":
 			continue
 		case p == "*":
+			return true
+		case p == strings.ToLower(rawURL):
 			return true
 		case strings.HasSuffix(p, ":") && !strings.Contains(strings.TrimSuffix(p, ":"), ":"):
 			if scheme == strings.TrimSuffix(p, ":") {

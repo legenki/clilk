@@ -112,6 +112,19 @@ func toolDefinitions() []ToolDefinition {
 			},
 		},
 		{
+			Name:        "linked_page_open",
+			Description: "Open a dev URL (e.g. http://localhost:5173) in a new Firefox tab, or in the selected tab with here=true, and select it. Only URLs allowed by contexts.browser.eval_allow can be opened.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"url":  map[string]any{"type": "string", "description": "URL to open"},
+					"here": map[string]any{"type": "boolean", "description": "Navigate the selected tab instead of opening a new one"},
+					"wait": map[string]any{"type": "string", "description": "Wait state: none, interactive, or complete (default)"},
+				},
+				"required": []string{"url"},
+			},
+		},
+		{
 			Name:        "linked_page_reload",
 			Description: "Reload the selected Firefox tab.",
 			InputSchema: map[string]any{
@@ -203,6 +216,8 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		return s.toolPageEval(ctx, rawArgs)
 	case "linked_page_console":
 		return s.toolPageConsole(ctx, rawArgs)
+	case "linked_page_open":
+		return s.toolPageOpen(ctx, rawArgs)
 	case "linked_page_reload":
 		return s.toolPageReload(ctx, rawArgs)
 	case "linked_page_screenshot":
@@ -406,6 +421,24 @@ func (s *Server) toolPageConsole(ctx context.Context, rawArgs json.RawMessage) T
 	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	res, err := client.Console(tctx, args)
+	if err != nil {
+		return errorToolResult(err)
+	}
+	return jsonTextResult(res, false)
+}
+
+func (s *Server) toolPageOpen(ctx context.Context, rawArgs json.RawMessage) ToolResult {
+	var args browser.OpenRequest
+	if err := json.Unmarshal(rawArgs, &args); err != nil || args.URL == "" {
+		return errorToolResult(fmt.Errorf("invalid arguments: url is required"))
+	}
+	client, _, err := browser.ConnectedClient(s.projectRoot)
+	if err != nil {
+		return errorToolResult(err)
+	}
+	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	res, err := client.Open(tctx, args)
 	if err != nil {
 		return errorToolResult(err)
 	}

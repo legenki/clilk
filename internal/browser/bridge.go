@@ -39,7 +39,7 @@ type BridgeConfig struct {
 }
 
 type TabInfo struct {
-	Index    int    `json:"index"`
+	Index    int    `json:"index,omitempty"` // 1-based; omitted when unknown
 	Context  string `json:"context"`
 	URL      string `json:"url"`
 	Title    string `json:"title,omitempty"`
@@ -87,6 +87,18 @@ type ConsoleResponse struct {
 	Context string         `json:"context"`
 	Count   int            `json:"count"`
 	Entries []ConsoleEntry `json:"entries"`
+}
+
+type OpenRequest struct {
+	URL  string `json:"url"`
+	Here bool   `json:"here,omitempty"` // navigate the selected tab instead of opening a new one
+	Wait string `json:"wait,omitempty"`
+}
+
+type OpenResponse struct {
+	Context string `json:"context"`
+	URL     string `json:"url"`
+	NewTab  bool   `json:"new_tab"`
 }
 
 type ReloadRequest struct {
@@ -252,6 +264,7 @@ func (s *BridgeServer) routes() http.Handler {
 	mux.HandleFunc("/eval", s.handleEval)
 	mux.HandleFunc("/console", s.handleConsole)
 	mux.HandleFunc("/reload", s.handleReload)
+	mux.HandleFunc("/open", s.handleOpen)
 	mux.HandleFunc("/screenshot", s.handleScreenshot)
 	mux.HandleFunc("/title", s.handleTitle)
 	mux.HandleFunc("/shutdown", s.handleShutdown)
@@ -364,7 +377,7 @@ func (s *BridgeServer) handleEval(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.bidi.Evaluate(r.Context(), ctxID, req.Expression, req.AwaitPromise)
 	if err != nil {
-		writeBridgeError(w, http.StatusBadGateway, err)
+		writeBridgeError(w, http.StatusBadGateway, explainBiDiError(err))
 		return
 	}
 	writeBridgeJSON(w, http.StatusOK, res)
@@ -409,13 +422,57 @@ func (s *BridgeServer) handleReload(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.bidi.Reload(r.Context(), ctxID, req.IgnoreCache, req.Wait)
 	if err != nil {
-		writeBridgeError(w, http.StatusBadGateway, err)
+		writeBridgeError(w, http.StatusBadGateway, explainBiDiError(err))
 		return
 	}
 	if res.URL != "" {
 		s.setSelected(ctxID, res.URL)
 	}
 	writeBridgeJSON(w, http.StatusOK, res)
+}
+
+// handleOpen opens a dev URL in a new tab (or the selected one) and selects it.
+// Only URLs inside eval_allow can be opened: CLILK drives a dev loop, it is
+// not a general-purpose browser for agents.
+func (s *BridgeServer) handleOpen(w http.ResponseWriter, r *http.Request) {
+	var req OpenRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.URL == "" {
+		writeBridgeError(w, http.StatusBadRequest, errors.New("invalid request: url is required"))
+		return
+	}
+	if !URLAllowed(req.URL, s.cfg.EvalAllow) {
+		writeBridgeError(w, http.StatusForbidden, &ErrNotAllowed{URL: req.URL, Patterns: s.cfg.EvalAllow})
+		return
+	}
+	var ctxID string
+	var err error
+	if req.Here {
+		ctxID, err = s.resolveContext(r.Context(), "")
+	} else {
+		ctxID, err = s.bidi.CreateTab(r.Context())
+	}
+	if err != nil {
+		writeBridgeError(w, http.StatusBadGateway, explainBiDiError(err))
+		return
+	}
+	s.buf.Clear(ctxID)
+	res, err := s.bidi.Navigate(r.Context(), ctxID, req.URL, req.Wait)
+	if err != nil {
+		writeBridgeError(w, http.StatusBadGateway, explainBiDiError(err))
+		return
+	}
+	s.setSelected(ctxID, res.URL)
+	writeBridgeJSON(w, http.StatusOK, OpenResponse{Context: ctxID, URL: res.URL, NewTab: !req.Here})
+}
+
+// explainBiDiError adds a next step to Firefox errors that come from trying to
+// script or reload privileged pages such as about:home or about:newtab.
+func explainBiDiError(err error) error {
+	msg := err.Error()
+	if strings.Contains(msg, "System access is required") || strings.Contains(msg, "not allowed in this context") {
+		return fmt.Errorf("%w\nhint: the selected tab is a privileged Firefox page (about:home, about:newtab, ...) that CLILK cannot script; open your dev server with 'clilk page open http://localhost:<port>'", err)
+	}
+	return err
 }
 
 func (s *BridgeServer) handleScreenshot(w http.ResponseWriter, r *http.Request) {
@@ -434,7 +491,7 @@ func (s *BridgeServer) handleScreenshot(w http.ResponseWriter, r *http.Request) 
 	}
 	pngBytes, err := s.bidi.CaptureScreenshot(r.Context(), ctxID)
 	if err != nil {
-		writeBridgeError(w, http.StatusBadGateway, err)
+		writeBridgeError(w, http.StatusBadGateway, explainBiDiError(err))
 		return
 	}
 	writeBridgeJSON(w, http.StatusOK, ScreenshotResponse{

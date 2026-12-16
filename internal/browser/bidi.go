@@ -371,6 +371,45 @@ func (c *BiDiClient) Reload(ctx context.Context, contextID string, ignoreCache b
 	}, nil
 }
 
+// CreateTab opens a new foreground tab (about:blank) and returns its context ID.
+func (c *BiDiClient) CreateTab(ctx context.Context) (string, error) {
+	raw, err := c.Call(ctx, "browsingContext.create", map[string]any{"type": "tab"})
+	if err != nil {
+		return "", err
+	}
+	var res struct {
+		Context string `json:"context"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil || res.Context == "" {
+		return "", fmt.Errorf("parse browsingContext.create: %v", err)
+	}
+	return res.Context, nil
+}
+
+// Navigate loads url in the given top-level context.
+func (c *BiDiClient) Navigate(ctx context.Context, contextID, url, wait string) (*ReloadResult, error) {
+	if wait == "" {
+		wait = "complete"
+	}
+	raw, err := c.Call(ctx, "browsingContext.navigate", map[string]any{
+		"context": contextID,
+		"url":     url,
+		"wait":    wait,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Navigation string `json:"navigation"`
+		URL        string `json:"url"`
+	}
+	_ = json.Unmarshal(raw, &res)
+	if res.URL == "" {
+		res.URL = url
+	}
+	return &ReloadResult{Context: contextID, Navigation: res.Navigation, URL: res.URL}, nil
+}
+
 func (c *BiDiClient) CaptureScreenshot(ctx context.Context, contextID string) ([]byte, error) {
 	raw, err := c.Call(ctx, "browsingContext.captureScreenshot", map[string]any{
 		"context": contextID,

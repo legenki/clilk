@@ -67,7 +67,13 @@ func launchArgs(port int, profileDir string) []string {
 	if profileDir != "" {
 		args = append(args, "-profile", profileDir, "-no-remote", "-new-instance")
 	}
-	return append(args, fmt.Sprintf("--remote-debugging-port=%d", port))
+	args = append(args, fmt.Sprintf("--remote-debugging-port=%d", port))
+	if profileDir != "" {
+		// A fresh profile would open about:home, a privileged page that
+		// WebDriver BiDi cannot script. about:blank is a normal content page.
+		args = append(args, "about:blank")
+	}
+	return args
 }
 
 func LaunchHint(port int) string {

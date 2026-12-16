@@ -163,6 +163,14 @@ func (c *BridgeClient) Reload(ctx context.Context, req ReloadRequest) (*ReloadRe
 	return &res, nil
 }
 
+func (c *BridgeClient) Open(ctx context.Context, req OpenRequest) (*OpenResponse, error) {
+	var res OpenResponse
+	if err := c.do(ctx, http.MethodPost, "/open", req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 func (c *BridgeClient) Screenshot(ctx context.Context, contextID string) ([]byte, string, error) {
 	var res ScreenshotResponse
 	if err := c.do(ctx, http.MethodPost, "/screenshot", ScreenshotRequest{Context: contextID}, &res); err != nil {

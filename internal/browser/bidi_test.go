@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,11 +23,15 @@ type mockBiDiServer struct {
 	closedBrw   bool
 	activatedID string
 	reloadedID  string
+	tabs        []map[string]any
 }
 
 func newMockBiDiServer(t *testing.T) *mockBiDiServer {
 	t.Helper()
-	m := &mockBiDiServer{}
+	m := &mockBiDiServer{tabs: []map[string]any{
+		{"context": "ctx-1", "url": "https://example.com"},
+		{"context": "ctx-2", "url": "http://localhost:5173/sketch"},
+	}}
 	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
 
 	m.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,16 +79,31 @@ func newMockBiDiServer(t *testing.T) *mockBiDiServer {
 			case "session.subscribe":
 				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{}}
 			case "browsingContext.getTree":
+				m.mu.Lock()
+				tabs := append([]map[string]any(nil), m.tabs...)
+				m.mu.Unlock()
 				resp = map[string]any{
-					"type": "success",
-					"id":   req.ID,
-					"result": map[string]any{
-						"contexts": []map[string]any{
-							{"context": "ctx-1", "url": "https://example.com"},
-							{"context": "ctx-2", "url": "http://localhost:5173/sketch"},
-						},
-					},
+					"type":   "success",
+					"id":     req.ID,
+					"result": map[string]any{"contexts": tabs},
 				}
+			case "browsingContext.create":
+				m.mu.Lock()
+				id := fmt.Sprintf("ctx-%d", len(m.tabs)+1)
+				m.tabs = append(m.tabs, map[string]any{"context": id, "url": "about:blank"})
+				m.mu.Unlock()
+				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{"context": id}}
+			case "browsingContext.navigate":
+				var p struct{ Context, URL string }
+				_ = json.Unmarshal(req.Params, &p)
+				m.mu.Lock()
+				for _, t := range m.tabs {
+					if t["context"] == p.Context {
+						t["url"] = p.URL
+					}
+				}
+				m.mu.Unlock()
+				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{"navigation": "nav-2", "url": p.URL}}
 			case "browsingContext.activate":
 				var p struct{ Context string }
 				_ = json.Unmarshal(req.Params, &p)

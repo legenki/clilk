@@ -12,6 +12,7 @@ func TestURLAllowedDefaults(t *testing.T) {
 		"https://shop.test/cart":        true,
 		"file:///Users/andy/index.html": true,
 		"about:blank":                   true,
+		"about:home":                    false,
 		"https://mail.google.com/":      false,
 		"https://example.com/":          false,
 		"https://localhost.evil.com/":   false,
@@ -51,6 +52,9 @@ func TestLaunchArgsUseDedicatedProfile(t *testing.T) {
 	args := launchArgs(9222, resolveProfile(""))
 	if len(args) < 4 || args[0] != "-profile" || args[1] != DevProfileDir() {
 		t.Fatalf("expected dedicated profile args, got %v", args)
+	}
+	if args[len(args)-1] != "about:blank" {
+		t.Fatalf("dedicated profile should start on about:blank, got %v", args)
 	}
 	if got := launchArgs(9222, resolveProfile(ProfileDefault)); len(got) != 1 {
 		t.Fatalf("'default' profile should only pass the port, got %v", got)

@@ -26,6 +26,7 @@ func newPageCmd(opts *rootOptions) *cobra.Command {
 		newPageUseCmd(opts),
 		newPageEvalCmd(opts),
 		newPageConsoleCmd(opts),
+		newPageOpenCmd(opts),
 		newPageReloadCmd(opts),
 		newPageScreenshotCmd(opts),
 		newPageDiffCmd(opts),
@@ -253,6 +254,45 @@ func newPageConsoleCmd(opts *rootOptions) *cobra.Command {
 	cmd.Flags().BoolVar(&consoleOnly, "console", false, "Show only JS console/exception entries")
 	cmd.Flags().IntVar(&limit, "limit", 100, "Maximum number of recent entries to display (0 for all)")
 	cmd.Flags().BoolVar(&clear, "clear", false, "Clear buffered entries for this tab after displaying")
+	return cmd
+}
+
+func newPageOpenCmd(opts *rootOptions) *cobra.Command {
+	var here bool
+	var wait string
+
+	cmd := &cobra.Command{
+		Use:   "open <url>",
+		Short: "Open a dev URL in a new tab (or the selected tab with --here) and select it",
+		Long: "Open a URL in the attached Firefox and select that tab.\n\n" +
+			"Only URLs allowed by contexts.browser.eval_allow can be opened (local dev origins by default).",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+			client, _, err := browser.ConnectedClient(dir)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+
+			res, err := client.Open(ctx, browser.OpenRequest{URL: args[0], Here: here, Wait: wait})
+			if err != nil {
+				return err
+			}
+			if opts.jsonOut {
+				return output.WriteJSON(cmd.OutOrStdout(), res)
+			}
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Opened %s\n", res.URL)
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&here, "here", false, "Navigate the selected tab instead of opening a new one")
+	cmd.Flags().StringVar(&wait, "wait", "complete", "Wait readiness state: none, interactive, or complete")
 	return cmd
 }
 

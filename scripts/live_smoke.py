@@ -3,7 +3,7 @@
 
 Runs end-to-end on this machine:
   devtap (supervised http.server) -> ctx attach browser --launch (dedicated
-  profile) -> navigate a dev tab -> console/eval/reload/screenshot/diff ->
+  profile) -> page open the dev URL -> console/eval/reload/screenshot/diff ->
   MCP stdio round-trip -> eval_allow guard on a non-dev tab -> detach.
 
 Usage:
@@ -94,15 +94,6 @@ def firefox_pids_for(profile_dir):
     return pids
 
 
-def select_tab(proj, predicate):
-    _, tabs = clilk(proj, "page", "tabs", "--json")
-    for t in (tabs or {}).get("tabs", []):
-        if predicate(t.get("url", "")):
-            p, _ = clilk(proj, "page", "use", str(t["index"]), "--json")
-            return p.returncode == 0, t
-    return False, tabs
-
-
 def mcp_roundtrip(proj):
     proc = subprocess.Popen(
         [CLILK, "mcp", "-C", str(proj)],
@@ -185,11 +176,17 @@ def main():
         check("Firefox runs with dedicated profile", bool(launched),
               f"pids={launched} profile={profile_dir}")
 
-        # --- navigate an about: tab to the dev server ----------------------
-        ok, tab = select_tab(proj, lambda u: u.startswith("about:"))
-        check("select an about: tab (allowed origin)", ok, short(json.dumps(tab)))
-        clilk(proj, "page", "eval", f"location.href = {json.dumps(DEV_URL)}", "--json")
-        time.sleep(3)
+        # --- open the dev server ------------------------------------------
+        _, tabs = clilk(proj, "page", "tabs", "--json")
+        urls = [t.get("url") for t in (tabs or {}).get("tabs", [])]
+        check("fresh profile starts on about:blank, not about:home", "about:home" not in urls, f"tabs={urls}")
+        p, _ = clilk(proj, "page", "open", "https://example.com/", "--json")
+        check("page open refuses non-dev URL", p.returncode != 0 and "refusing" in (p.stderr + p.stdout),
+              short(p.stderr or p.stdout, 200))
+        p, opened = clilk(proj, "page", "open", DEV_URL, "--json")
+        check("page open dev URL in new tab", p.returncode == 0 and bool(opened) and opened.get("new_tab"),
+              short(p.stdout or p.stderr))
+        time.sleep(1)
         p, title = clilk(proj, "page", "title", "--json")
         check("navigated to dev server", bool(title) and DEV_URL in title.get("url", ""),
               short(p.stdout or p.stderr))
@@ -240,14 +237,14 @@ def main():
         init, tools, mcon, mshot = mcp_roundtrip(proj)
         names = [t["name"] for t in ((tools or {}).get("result") or {}).get("tools", [])]
         check("mcp initialize", bool(init) and "result" in init, short(json.dumps(init), 200))
-        check("mcp tools/list returns 14 tools", len(names) == 14, ", ".join(names))
+        check("mcp tools/list returns 15 tools", len(names) == 15, ", ".join(names))
         check("mcp linked_page_console sees errors",
               bool(mcon) and "missing.bin" in json.dumps(mcon), short(json.dumps(mcon), 200))
         has_img = bool(mshot) and any(c.get("type") == "image"
                                       for c in (mshot.get("result") or {}).get("content", []))
         check("mcp linked_page_screenshot returns an image block", has_img)
 
-        # --- eval_allow guard -----------------------------------------------
+        # --- eval_allow guard: the dev tab itself navigates away -------------
         clilk(proj, "page", "eval", "location.href = 'https://example.com/'", "--json")
         time.sleep(4)
         _, t2 = clilk(proj, "page", "title", "--json")

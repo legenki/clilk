@@ -6,7 +6,8 @@ One Go binary. Works from the terminal (every command has `--json`) and as an MC
 
 ```bash
 clilk devtap up --port 5173 --wait -- npm run dev     # supervised dev server
-clilk ctx attach browser --launch --match localhost:5173
+clilk ctx attach browser --launch                     # dedicated Firefox profile
+clilk page open http://localhost:5173
 clilk page console --errors                           # JS errors + 404s since attach
 clilk page eval "redraw()"
 clilk page screenshot shot.png
@@ -39,6 +40,7 @@ clilk mcp --print-config        # ready-to-paste JSON for your MCP client
 | `linked_proc_status` | Is the dev server up, which PID, which port, which restart generation |
 | `linked_proc_logs` | Buffered stdout/stderr, optionally errors only or since the last restart |
 | `linked_proc_restart` | Clean process-group restart, optionally waiting for the port |
+| `linked_page_open` | Open a dev URL in a new tab (or the selected one) and select it |
 | `linked_page_tabs` / `linked_page_use` | List Firefox tabs, select one by index, active tab or URL match |
 | `linked_page_console` | Console logs, JS exceptions and failed requests for the selected tab |
 | `linked_page_eval` | Evaluate JS in the selected tab (dev origins only, see Security) |
@@ -72,6 +74,8 @@ clilk ctx attach browser --launch    # starts Firefox with a dedicated dev profi
 # or attach to one you started yourself:
 #   firefox -profile ~/.local/share/clilk/firefox-profile -no-remote -new-instance --remote-debugging-port=9222
 clilk ctx attach browser --match "localhost:5173"
+
+clilk page open http://localhost:5173 [--here]   # new tab (or the selected one), then select it
 
 clilk page tabs
 clilk page use --match "localhost:5173" [--focus]
@@ -130,7 +134,8 @@ Keys are paths inside the project (they become symlinks); values are where they 
 CLILK hands a real browser and a real shell process to whatever drives it, often an AI agent. The defaults are meant to keep that blast radius small:
 
 - **Dedicated Firefox profile.** `--launch` starts Firefox with `~/.local/share/clilk/firefox-profile`, not your everyday profile. While the debugging port is open, any local process can drive that browser, so it should not be the one signed in to your mail or bank. Use `--firefox-profile default` (or `contexts.browser.profile: default`) only if you accept that.
-- **Eval and screenshots only on dev origins.** `page eval`, `page screenshot` and `page diff` refuse tabs whose current URL is outside `contexts.browser.eval_allow`. The default is `localhost`, `127.0.0.1`, `::1`, `0.0.0.0`, `*.localhost`, `*.test`, `file:` and `about:`. Add LAN hosts or staging domains explicitly (`192.168.1.20:5173`, `*.staging.example.com`); `"*"` turns the guard off. The URL is checked on every call, so a tab that navigated away from your dev server stops being reachable. Eval is arbitrary JavaScript — the allowlist limits *where* it runs, not *what* it does.
+- **Eval and screenshots only on dev origins.** `page eval`, `page screenshot`, `page diff` and `page open` refuse tabs whose current URL is outside `contexts.browser.eval_allow`. The default is `localhost`, `127.0.0.1`, `::1`, `0.0.0.0`, `*.localhost`, `*.test`, `file:` and `about:blank`. `page open` uses the same list, so an agent cannot point the browser at arbitrary sites either. Add LAN hosts or staging domains explicitly (`192.168.1.20:5173`, `*.staging.example.com`); `"*"` turns the guard off. The URL is checked on every call, so a tab that navigated away from your dev server stops being reachable. Eval is arbitrary JavaScript — the allowlist limits *where* it runs, not *what* it does.
+- Firefox's own pages (`about:home`, `about:newtab`) cannot be scripted over WebDriver BiDi at all; CLILK says so and points to `page open`.
 - `page tabs` still lists the URLs and titles of all open tabs.
 - The bridge listens on a Unix socket with mode `0600`. `ctx detach browser` calls `session.end`, never `browser.close`.
 - `ctx attach agent` stores only the name of the API-key environment variable, never the key.

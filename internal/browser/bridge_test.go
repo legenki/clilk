@@ -85,6 +85,21 @@ func TestBridgeServerAndClientRoundtrip(t *testing.T) {
 		t.Fatalf("Use match: %v", err)
 	}
 
+	// Open: non-dev URL refused, dev URL opens a new selected tab
+	if _, err := client.Open(ctx, OpenRequest{URL: "https://mail.example.com/"}); err == nil {
+		t.Fatalf("expected open of non-dev URL to be refused")
+	}
+	opened, err := client.Open(ctx, OpenRequest{URL: "http://localhost:5173/other"})
+	if err != nil || !opened.NewTab || opened.Context != "ctx-3" {
+		t.Fatalf("Open: %+v err=%v", opened, err)
+	}
+	if ev, err := client.Eval(ctx, EvalRequest{Expression: "1+1"}); err != nil || !ev.OK {
+		t.Fatalf("Eval in opened tab: %+v err=%v", ev, err)
+	}
+	if _, err := client.Use(ctx, UseRequest{Match: "localhost:5173/sketch"}); err != nil {
+		t.Fatalf("Use match sketch: %v", err)
+	}
+
 	// Eval success + exception
 	ev, err := client.Eval(ctx, EvalRequest{Expression: "1+1", AwaitPromise: true})
 	if err != nil || !ev.OK || ev.Formatted != "2" {

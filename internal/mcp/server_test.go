@@ -84,11 +84,11 @@ func TestMCPProtocolAndFilesystemTools(t *testing.T) {
 		t.Fatalf("unexpected protocolVersion: %+v", initMap)
 	}
 
-	// tools/list returns 14 tools
+	// tools/list returns 15 tools
 	listMap, _ := resps[2].Result.(map[string]any)
 	toolsSlice, _ := listMap["tools"].([]any)
-	if len(toolsSlice) != 14 {
-		t.Fatalf("expected 14 tools, got %d", len(toolsSlice))
+	if len(toolsSlice) != 15 {
+		t.Fatalf("expected 15 tools, got %d", len(toolsSlice))
 	}
 
 	// unknown/method -> -32601
