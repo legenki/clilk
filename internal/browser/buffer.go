@@ -3,6 +3,7 @@ package browser
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -212,10 +213,16 @@ func (b *EventBuffer) handleNetworkResponse(params json.RawMessage) {
 	}
 
 	text := fmt.Sprintf("%d %s %s %s", p.Response.Status, strings.TrimSpace(p.Response.StatusText), method, reqURL)
+	level := "error"
+	if isFaviconMiss(reqURL, p.Response.Status) {
+		// Browsers request /favicon.ico on their own. A missing one is almost
+		// never the bug being chased, so keep it out of --errors.
+		level = "warn"
+	}
 	b.Add(ConsoleEntry{
 		Context:   p.Context,
 		Kind:      "network_http",
-		Level:     "error",
+		Level:     level,
 		Method:    method,
 		Status:    p.Response.Status,
 		URL:       reqURL,
@@ -256,4 +263,12 @@ func (b *EventBuffer) handleNetworkFetchError(params json.RawMessage) {
 		Text:      fmt.Sprintf("FETCH ERROR (%s): %s %s", p.ErrorText, method, p.Request.URL),
 		Timestamp: ts,
 	})
+}
+
+func isFaviconMiss(rawURL string, status int) bool {
+	if status != 404 {
+		return false
+	}
+	u, err := url.Parse(rawURL)
+	return err == nil && u.Path == "/favicon.ico"
 }

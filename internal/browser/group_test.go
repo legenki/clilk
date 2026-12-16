@@ -55,3 +55,17 @@ func TestURLsInText(t *testing.T) {
 		t.Fatalf("urlsInText = %v", got)
 	}
 }
+
+func TestFaviconMissIsNotAnError(t *testing.T) {
+	b := NewEventBuffer(10)
+	for _, u := range []string{"http://localhost:5179/favicon.ico", "http://localhost:5179/img/logo.png"} {
+		b.HandleBiDiEvent("network.responseCompleted", []byte(`{"context":"c","request":{"url":"`+u+`","method":"GET"},"response":{"status":404,"statusText":"Not Found"}}`))
+	}
+	errs := b.Query("c", ConsoleQueryOptions{ErrorsOnly: true})
+	if len(errs) != 1 || errs[0].URL != "http://localhost:5179/img/logo.png" {
+		t.Fatalf("expected only logo.png in errors, got %+v", errs)
+	}
+	if all := b.Query("c", ConsoleQueryOptions{}); len(all) != 2 || all[0].Level != "warn" {
+		t.Fatalf("favicon 404 should stay visible as a warning, got %+v", all)
+	}
+}
