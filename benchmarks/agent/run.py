@@ -352,6 +352,7 @@ def run_one(name, sc, cond, idx, args, bare):
     url = f"http://localhost:{HTTP_PORT}/"
     stops = []
     rec = {"scenario": name, "condition": cond, "run": idx, "model": args.model, "bare": bare,
+           "clilk_rev": args.clilk_rev,
            "started": time.strftime("%Y-%m-%d %H:%M:%S")}
     try:
         proj = prepare_project(name, sc, root)
@@ -449,6 +450,7 @@ def render_report(recs):
     lines = [f"# Agent benchmark: {title}", "",
              f"- Agent: Claude Code (`claude -p`), model: {', '.join(models)}",
              f"- Runs: {len(recs)} ({len(scen)} scenarios × {len(conds)} conditions)",
+             f"- clilk revision: {', '.join(sorted({r.get('clilk_rev') or '?' for r in recs}))}",
              f"- Generated: {time.strftime('%Y-%m-%d %H:%M')}", "",
              "Conditions: **bash** = Bash/Read/Grep/Glob only; **ffmcp** = + Mozilla firefox-devtools-mcp; "
              "**clilk** = + clilk mcp (warm Firefox + devtap logs). All three can read the project and curl the dev server.", "",
@@ -536,6 +538,9 @@ def main():
     args = ap.parse_args()
     global SCENARIOS, RESULTS, REPORT
     SCENARIOS, RESULTS, REPORT = SUITES[args.suite]
+    rev = sh(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"]).stdout.strip()
+    dirty = sh(["git", "-C", str(REPO), "status", "--porcelain", "--", "cmd", "internal"]).stdout.strip()
+    args.clilk_rev = rev + ("-dirty" if dirty else "")
 
     if args.preflight:
         sys.exit(0 if preflight(args) else 1)
