@@ -60,7 +60,10 @@ type BrowserContextConfig struct {
 }
 
 type AgentContextConfig struct {
-	Default string `yaml:"default,omitempty"`
+	Default   string `yaml:"default,omitempty"`
+	Model     string `yaml:"model,omitempty"`
+	BaseURL   string `yaml:"base_url,omitempty"`
+	APIKeyEnv string `yaml:"api_key_env,omitempty"`
 }
 
 func IsReservedProfileName(name string) bool {

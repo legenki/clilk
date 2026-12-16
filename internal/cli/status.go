@@ -90,6 +90,8 @@ func runStatus(cmd *cobra.Command, opts *rootOptions, includeContexts bool) erro
 					} else {
 						detail = fmt.Sprintf("%s (stale)", c.Type)
 					}
+				} else if c.Meta != nil && c.Meta["model"] != "" {
+					detail = fmt.Sprintf("%s (model: %s)", c.Type, c.Meta["model"])
 				}
 				_, _ = fmt.Fprintf(tw, "  %s\t%s\n", c.Name, detail)
 			}

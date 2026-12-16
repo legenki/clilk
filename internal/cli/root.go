@@ -60,6 +60,8 @@ func NewRootCmd() (*cobra.Command, *rootOptions) {
 		newDoctorCmd(opts),
 		newCtxCmd(opts),
 		newPageCmd(opts),
+		newMCPCmd(opts),
+		newAskCmd(opts),
 		newBridgeCmd(opts),
 	)
 

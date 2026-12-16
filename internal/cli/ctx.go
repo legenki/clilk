@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"clilk/internal/agent"
 	"clilk/internal/browser"
 	"clilk/internal/output"
 	"clilk/internal/state"
@@ -97,7 +98,11 @@ func newCtxListCmd(opts *rootOptions) *cobra.Command {
 			for _, it := range items {
 				detail := it.SelectedURL
 				if detail == "" && it.Meta != nil {
-					detail = it.Meta["ws_url"]
+					if m := it.Meta["model"]; m != "" {
+						detail = fmt.Sprintf("model=%s (%s)", m, it.Meta["base_url"])
+					} else {
+						detail = it.Meta["ws_url"]
+					}
 				}
 				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Name, it.Type, it.State, detail)
 			}
@@ -113,10 +118,14 @@ func newCtxAttachCmd(opts *rootOptions) *cobra.Command {
 	var match string
 	var launch bool
 
+	var model string
+	var baseURL string
+	var apiKeyEnv string
+
 	cmd := &cobra.Command{
-		Use:   "attach <browser|agent> [args...]",
+		Use:   "attach <browser|agent> [provider]",
 		Short: "Attach a live session context",
-		Args:  cobra.MinimumNArgs(1),
+		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, err := opts.projectDir()
 			if err != nil {
@@ -149,9 +158,31 @@ func newCtxAttachCmd(opts *rootOptions) *cobra.Command {
 				return nil
 
 			case "agent":
-				return fmt.Errorf("ctx attach agent is planned for Phase 3 (alongside 'clilk mcp')")
+				provider := ""
+				if len(args) == 2 {
+					provider = args[1]
+				}
+				res, err := agent.Attach(dir, agent.AttachOptions{
+					Provider:  provider,
+					Model:     model,
+					BaseURL:   baseURL,
+					APIKeyEnv: apiKeyEnv,
+				})
+				if err != nil {
+					return err
+				}
+				if opts.jsonOut {
+					return output.WriteJSON(cmd.OutOrStdout(), res)
+				}
+				out := cmd.OutOrStdout()
+				_, _ = fmt.Fprintf(out, "Attached agent context: %s (model: %s, base_url: %s)\n", res.Provider, res.Model, res.BaseURL)
+				if res.Warning != "" {
+					_, _ = fmt.Fprintf(out, "warn: %s\n", res.Warning)
+				}
+				return nil
+
 			default:
-				return fmt.Errorf("unknown context %q (supported: browser)", args[0])
+				return fmt.Errorf("unknown context %q (supported: browser, agent)", args[0])
 			}
 		},
 	}
@@ -160,6 +191,10 @@ func newCtxAttachCmd(opts *rootOptions) *cobra.Command {
 	cmd.Flags().IntVar(&port, "port", 0, "Firefox remote debugging port (default from clilk.yaml or 9222)")
 	cmd.Flags().StringVar(&match, "match", "", "Immediately select tab matching URL or title substring")
 	cmd.Flags().BoolVar(&launch, "launch", false, "Launch Firefox with --remote-debugging-port if not running")
+
+	cmd.Flags().StringVar(&model, "model", "", "Agent model name override")
+	cmd.Flags().StringVar(&baseURL, "base-url", "", "Agent OpenAI-compatible API base URL override")
+	cmd.Flags().StringVar(&apiKeyEnv, "api-key-env", "", "Environment variable name holding the agent API key")
 	return cmd
 }
 
@@ -185,10 +220,20 @@ func newCtxDetachCmd(opts *rootOptions) *cobra.Command {
 				}
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), res.Message)
 				return nil
+
 			case "agent":
-				return fmt.Errorf("ctx detach agent is planned for Phase 3")
+				res, err := agent.Detach(dir)
+				if err != nil {
+					return err
+				}
+				if opts.jsonOut {
+					return output.WriteJSON(cmd.OutOrStdout(), res)
+				}
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), res.Message)
+				return nil
+
 			default:
-				return fmt.Errorf("unknown context %q (supported: browser)", args[0])
+				return fmt.Errorf("unknown context %q (supported: browser, agent)", args[0])
 			}
 		},
 	}

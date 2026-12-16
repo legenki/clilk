@@ -337,3 +337,47 @@ func TestCLIPageAndContextCommandsEndToEnd(t *testing.T) {
 		t.Fatalf("ctx detach failed: err=%v out=%s", err, out)
 	}
 }
+
+func TestCLIAgentAndMCPConfigCommands(t *testing.T) {
+	proj := t.TempDir()
+
+	// Mock OpenAI-compatible chat completions server
+	llmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{
+				{"message": map[string]any{"role": "assistant", "content": "All assets look good."}},
+			},
+		})
+	}))
+	defer llmSrv.Close()
+
+	// Attach local agent pointing at mock server
+	out, _, err := runCLI(t, proj, "ctx", "attach", "agent", "local", "--base-url", llmSrv.URL, "--model", "test-model", "--json")
+	if err != nil || !strings.Contains(out, `"test-model"`) {
+		t.Fatalf("ctx attach agent failed: err=%v out=%s", err, out)
+	}
+
+	// ctx list shows agent
+	out, _, err = runCLI(t, proj, "ctx", "list", "--json")
+	if err != nil || !strings.Contains(out, `"agent"`) {
+		t.Fatalf("ctx list failed: err=%v out=%s", err, out)
+	}
+
+	// ask uses attached local agent
+	out, _, err = runCLI(t, proj, "ask", "check status", "--json")
+	if err != nil || !strings.Contains(out, `"All assets look good."`) {
+		t.Fatalf("ask failed: err=%v out=%s", err, out)
+	}
+
+	// detach agent
+	out, _, err = runCLI(t, proj, "ctx", "detach", "agent", "--json")
+	if err != nil || !strings.Contains(out, `"detached": true`) {
+		t.Fatalf("ctx detach agent failed: err=%v out=%s", err, out)
+	}
+
+	// mcp --print-config outputs valid JSON with mcpServers.clilk
+	out, _, err = runCLI(t, proj, "mcp", "--print-config")
+	if err != nil || !strings.Contains(out, `"mcpServers"`) || !strings.Contains(out, `"clilk"`) {
+		t.Fatalf("mcp --print-config failed: err=%v out=%s", err, out)
+	}
+}
