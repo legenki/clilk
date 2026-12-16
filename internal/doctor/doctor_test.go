@@ -4,9 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"clilk/internal/config"
 	"clilk/internal/linker"
+	"clilk/internal/state"
 )
 
 func hasCheck(rep *Report, check, severity string) bool {
@@ -139,5 +141,42 @@ func TestDoctorViteAndDockerWarnings(t *testing.T) {
 	}
 	if !hasCheck(rep2, "vite_fs_allow", SeverityOK) {
 		t.Fatalf("expected vite_fs_allow ok after config update, got %+v", rep2.Issues)
+	}
+}
+
+func TestDoctorDetectsAndFixesStaleBrowserContext(t *testing.T) {
+	proj := t.TempDir()
+	_ = config.Save(proj, config.DefaultConfig())
+
+	st := state.NewEmpty()
+	st.Contexts["browser"] = state.AttachedContext{
+		Name:       "browser",
+		Type:       "firefox-bidi",
+		AttachedAt: time.Now().UTC(),
+		PID:        999999,
+		Socket:     "/tmp/clilk-nonexistent-stale.sock",
+	}
+	if err := state.Save(proj, st); err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := Run(proj, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasCheck(rep, "contexts", SeverityWarn) {
+		t.Fatalf("expected stale contexts warn, got %+v", rep.Issues)
+	}
+
+	fixed, err := Run(proj, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fixed.Summary.Fixed < 1 {
+		t.Fatalf("expected stale context to be fixed, got %+v", fixed.Summary)
+	}
+	reloaded, _ := state.Load(proj)
+	if _, exists := reloaded.Contexts["browser"]; exists {
+		t.Fatalf("expected stale browser context to be removed from state")
 	}
 }

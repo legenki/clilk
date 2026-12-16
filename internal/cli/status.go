@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"clilk/internal/browser"
 	"clilk/internal/linker"
 	"clilk/internal/output"
 )
@@ -72,7 +75,23 @@ func runStatus(cmd *cobra.Command, opts *rootOptions, includeContexts bool) erro
 			tw := output.NewTabWriter(out)
 			for _, name := range names {
 				c := rep.Contexts[name]
-				_, _ = fmt.Fprintf(tw, "  %s\t%s\n", c.Name, c.Type)
+				detail := c.Type
+				if c.Socket != "" {
+					client := browser.NewBridgeClient(c.Socket)
+					hctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+					h, herr := client.Health(hctx)
+					cancel()
+					if herr == nil && h.OK {
+						if h.SelectedURL != "" {
+							detail = fmt.Sprintf("%s (alive → %s)", c.Type, h.SelectedURL)
+						} else {
+							detail = fmt.Sprintf("%s (alive)", c.Type)
+						}
+					} else {
+						detail = fmt.Sprintf("%s (stale)", c.Type)
+					}
+				}
+				_, _ = fmt.Fprintf(tw, "  %s\t%s\n", c.Name, detail)
 			}
 			_ = tw.Flush()
 		}

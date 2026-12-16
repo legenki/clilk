@@ -1,0 +1,150 @@
+package browser
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestBridgeServerAndClientRoundtrip(t *testing.T) {
+	mock := newMockBiDiServer(t)
+	proj := t.TempDir()
+	sockPath := SocketPath(proj)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	srv, err := NewBridgeServer(ctx, BridgeConfig{
+		ProjectRoot: proj,
+		WSURL:       mock.wsURL(),
+		SocketPath:  sockPath,
+	})
+	if err != nil {
+		t.Fatalf("NewBridgeServer failed: %v", err)
+	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- srv.ServeUnix(ctx, sockPath)
+	}()
+
+	client := NewBridgeClient(sockPath)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if h, err := client.Health(ctx); err == nil && h.OK {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// Tabs
+	tabsResp, err := client.Tabs(ctx)
+	if err != nil {
+		t.Fatalf("Tabs failed: %v", err)
+	}
+	if len(tabsResp.Tabs) != 2 {
+		t.Fatalf("expected 2 tabs, got %+v", tabsResp.Tabs)
+	}
+	// Initial auto-selection should have picked active ctx-2
+	if tabsResp.SelectedContext != "ctx-2" {
+		t.Fatalf("expected initial selected ctx-2, got %q", tabsResp.SelectedContext)
+	}
+
+	// Use by index 1
+	tab1, err := client.Use(ctx, UseRequest{Index: 1})
+	if err != nil || tab1.Context != "ctx-1" {
+		t.Fatalf("Use index 1: %+v err=%v", tab1, err)
+	}
+
+	// Use by --match localhost:5173 + focus
+	tab2, err := client.Use(ctx, UseRequest{Match: "localhost:5173", Focus: true})
+	if err != nil || tab2.Context != "ctx-2" {
+		t.Fatalf("Use match: %+v err=%v", tab2, err)
+	}
+	if mock.activatedID != "ctx-2" {
+		t.Fatalf("expected browsingContext.activate for ctx-2, got %q", mock.activatedID)
+	}
+
+	// Title
+	titleResp, err := client.Title(ctx)
+	if err != nil || titleResp.Title != "Hydra Sketch" {
+		t.Fatalf("Title: %+v err=%v", titleResp, err)
+	}
+
+	// Eval success + exception
+	ev, err := client.Eval(ctx, EvalRequest{Expression: "1+1", AwaitPromise: true})
+	if err != nil || !ev.OK || ev.Formatted != "2" {
+		t.Fatalf("Eval 1+1: %+v err=%v", ev, err)
+	}
+	ex, err := client.Eval(ctx, EvalRequest{Expression: "throw new Error('boom')", AwaitPromise: true})
+	if err != nil || ex.OK || ex.Exception == nil || ex.Exception.Text != "Error: boom" {
+		t.Fatalf("Eval exception: %+v err=%v", ex, err)
+	}
+
+	// Console + Network error capture
+	mock.emitEvent("log.entryAdded", map[string]any{
+		"type":      "console",
+		"level":     "info",
+		"method":    "log",
+		"text":      "sketch ready",
+		"timestamp": time.Now().UnixMilli(),
+		"source":    map[string]any{"context": "ctx-2"},
+	})
+	mock.emitEvent("network.responseCompleted", map[string]any{
+		"context":  "ctx-2",
+		"request":  map[string]any{"method": "GET", "url": "http://localhost:5173/assets/fonts/Inter.woff2"},
+		"response": map[string]any{"status": 404, "statusText": "Not Found"},
+	})
+	mock.emitEvent("network.fetchError", map[string]any{
+		"context":   "ctx-2",
+		"errorText": "NS_ERROR_CONNECTION_REFUSED",
+		"request":   map[string]any{"method": "GET", "url": "http://localhost:9999/model.bin"},
+	})
+
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		c, _ := client.Console(ctx, ConsoleRequest{})
+		if c != nil && c.Count == 3 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	errOnly, err := client.Console(ctx, ConsoleRequest{ErrorsOnly: true})
+	if err != nil || errOnly.Count != 2 {
+		t.Fatalf("expected 2 error entries (404 + fetchError), got %+v err=%v", errOnly, err)
+	}
+
+	netOnly, err := client.Console(ctx, ConsoleRequest{NetworkOnly: true, Clear: true})
+	if err != nil || netOnly.Count != 2 {
+		t.Fatalf("expected 2 network entries, got %+v err=%v", netOnly, err)
+	}
+
+	afterClear, err := client.Console(ctx, ConsoleRequest{})
+	if err != nil || afterClear.Count != 0 {
+		t.Fatalf("expected 0 entries after clear, got %+v err=%v", afterClear, err)
+	}
+
+	// Reload
+	rel, err := client.Reload(ctx, ReloadRequest{IgnoreCache: true})
+	if err != nil || mock.reloadedID != "ctx-2" || rel.Context != "ctx-2" {
+		t.Fatalf("Reload: %+v reloadedID=%q err=%v", rel, mock.reloadedID, err)
+	}
+
+	// Screenshot
+	png, ctxID, err := client.Screenshot(ctx, "")
+	if err != nil || ctxID != "ctx-2" || len(png) < 8 || string(png[1:4]) != "PNG" {
+		t.Fatalf("Screenshot: len=%d ctx=%q err=%v", len(png), ctxID, err)
+	}
+
+	// Shutdown ends session cleanly without calling browser.close
+	if err := client.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown failed: %v", err)
+	}
+	if err := <-serveErr; err != nil {
+		t.Fatalf("ServeUnix returned error: %v", err)
+	}
+	if !mock.ended || mock.closedBrw {
+		t.Fatalf("expected session.end=true and browser.close=false, got ended=%v closed=%v", mock.ended, mock.closedBrw)
+	}
+}

@@ -2,15 +2,24 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gorilla/websocket"
+
+	"clilk/internal/browser"
 	"clilk/internal/doctor"
 	"clilk/internal/linker"
 	"clilk/internal/output"
+	"clilk/internal/state"
 )
 
 func runCLI(t *testing.T, dir string, args ...string) (string, string, error) {
@@ -152,5 +161,179 @@ func TestCLIEndToEndWorkflow(t *testing.T) {
 	var errPayload map[string]string
 	if uerr := json.Unmarshal([]byte(out), &errPayload); uerr != nil || errPayload["error"] == "" {
 		t.Fatalf("expected valid JSON error object, got: %q (unmarshal err=%v)", out, uerr)
+	}
+}
+
+func TestCLIPageAndContextCommandsEndToEnd(t *testing.T) {
+	// Spin up an in-process mock WebDriver BiDi WebSocket server
+	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
+	wsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			var req struct {
+				ID     int64           `json:"id"`
+				Method string          `json:"method"`
+				Params json.RawMessage `json:"params"`
+			}
+			if err := json.Unmarshal(data, &req); err != nil {
+				continue
+			}
+			var resp any
+			switch req.Method {
+			case "session.new":
+				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{"sessionId": "s1"}}
+			case "session.subscribe", "session.end", "browsingContext.activate":
+				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{}}
+			case "browsingContext.getTree":
+				resp = map[string]any{
+					"type": "success",
+					"id":   req.ID,
+					"result": map[string]any{
+						"contexts": []map[string]any{
+							{"context": "c1", "url": "http://localhost:5173/"},
+						},
+					},
+				}
+			case "browsingContext.reload":
+				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{"navigation": "n1", "url": "http://localhost:5173/"}}
+			case "browsingContext.captureScreenshot":
+				png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1, 2, 3, 4}
+				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{"data": base64.StdEncoding.EncodeToString(png)}}
+			case "script.evaluate":
+				var p struct{ Expression string }
+				_ = json.Unmarshal(req.Params, &p)
+				if strings.Contains(p.Expression, "visibilityState") {
+					resp = map[string]any{
+						"type": "success", "id": req.ID,
+						"result": map[string]any{
+							"type": "success",
+							"result": map[string]any{
+								"type": "object",
+								"value": []any{
+									[]any{"title", map[string]any{"type": "string", "value": "Sketch"}},
+									[]any{"visible", map[string]any{"type": "boolean", "value": true}},
+									[]any{"focused", map[string]any{"type": "boolean", "value": true}},
+								},
+							},
+						},
+					}
+				} else {
+					resp = map[string]any{
+						"type": "success", "id": req.ID,
+						"result": map[string]any{
+							"type":   "success",
+							"result": map[string]any{"type": "number", "value": 42},
+						},
+					}
+				}
+			}
+			_ = conn.WriteJSON(resp)
+		}
+	}))
+	defer wsSrv.Close()
+
+	proj := t.TempDir()
+	sockPath := browser.SocketPath(proj)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	wsURL := "ws" + strings.TrimPrefix(wsSrv.URL, "http") + "/session"
+	srv, err := browser.NewBridgeServer(ctx, browser.BridgeConfig{
+		ProjectRoot: proj,
+		WSURL:       wsURL,
+		SocketPath:  sockPath,
+	})
+	if err != nil {
+		t.Fatalf("NewBridgeServer: %v", err)
+	}
+	go func() { _ = srv.ServeUnix(ctx, sockPath) }()
+
+	// Wait for socket ready
+	bc := browser.NewBridgeClient(sockPath)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if h, err := bc.Health(ctx); err == nil && h.OK {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	st := state.NewEmpty()
+	st.Contexts["browser"] = state.AttachedContext{
+		Name:       "browser",
+		Type:       "firefox-bidi",
+		AttachedAt: time.Now().UTC(),
+		PID:        os.Getpid(),
+		Socket:     sockPath,
+		Meta:       map[string]string{"ws_url": wsURL},
+	}
+	if err := state.Save(proj, st); err != nil {
+		t.Fatal(err)
+	}
+
+	// ctx list --json
+	out, _, err := runCLI(t, proj, "ctx", "list", "--json")
+	if err != nil || !strings.Contains(out, `"alive"`) {
+		t.Fatalf("ctx list failed: err=%v out=%s", err, out)
+	}
+
+	// page tabs --json
+	out, _, err = runCLI(t, proj, "page", "tabs", "--json")
+	if err != nil || !strings.Contains(out, `"Sketch"`) {
+		t.Fatalf("page tabs failed: err=%v out=%s", err, out)
+	}
+
+	// page use --match localhost:5173
+	out, _, err = runCLI(t, proj, "page", "use", "--match", "localhost:5173", "--json")
+	if err != nil || !strings.Contains(out, `"c1"`) {
+		t.Fatalf("page use failed: err=%v out=%s", err, out)
+	}
+
+	// page title --json
+	out, _, err = runCLI(t, proj, "page", "title", "--json")
+	if err != nil || !strings.Contains(out, `"Sketch"`) {
+		t.Fatalf("page title failed: err=%v out=%s", err, out)
+	}
+
+	// page eval --json
+	out, _, err = runCLI(t, proj, "page", "eval", "21*2", "--json")
+	if err != nil || !strings.Contains(out, `"42"`) {
+		t.Fatalf("page eval failed: err=%v out=%s", err, out)
+	}
+
+	// page console --json
+	out, _, err = runCLI(t, proj, "page", "console", "--json")
+	if err != nil || !strings.Contains(out, `"entries"`) {
+		t.Fatalf("page console failed: err=%v out=%s", err, out)
+	}
+
+	// page reload --json
+	out, _, err = runCLI(t, proj, "page", "reload", "--json")
+	if err != nil || !strings.Contains(out, `"n1"`) {
+		t.Fatalf("page reload failed: err=%v out=%s", err, out)
+	}
+
+	// page screenshot --json
+	shotPath := filepath.Join(proj, "shot.png")
+	out, _, err = runCLI(t, proj, "page", "screenshot", shotPath, "--json")
+	if err != nil {
+		t.Fatalf("page screenshot failed: err=%v out=%s", err, out)
+	}
+	if data, rerr := os.ReadFile(shotPath); rerr != nil || len(data) < 8 || string(data[1:4]) != "PNG" {
+		t.Fatalf("expected valid PNG file at %s: len=%d err=%v", shotPath, len(data), rerr)
+	}
+
+	// ctx detach browser --json
+	out, _, err = runCLI(t, proj, "ctx", "detach", "browser", "--json")
+	if err != nil || !strings.Contains(out, `"detached": true`) {
+		t.Fatalf("ctx detach failed: err=%v out=%s", err, out)
 	}
 }

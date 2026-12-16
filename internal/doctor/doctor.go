@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"clilk/internal/browser"
 	"clilk/internal/config"
 	"clilk/internal/gitexclude"
 	"clilk/internal/state"
@@ -424,7 +426,58 @@ func Run(projectRoot string, fix bool) (*Report, error) {
 		}
 	}
 
-	// 5. Vite server.fs.allow check
+	// 5. Attached contexts health check
+	if len(st.Contexts) > 0 {
+		ctxNames := make([]string, 0, len(st.Contexts))
+		for k := range st.Contexts {
+			ctxNames = append(ctxNames, k)
+		}
+		sort.Strings(ctxNames)
+		ctxStateDirty := false
+		for _, cname := range ctxNames {
+			c := st.Contexts[cname]
+			if c.Socket == "" {
+				continue
+			}
+			client := browser.NewBridgeClient(c.Socket)
+			hctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+			h, herr := client.Health(hctx)
+			cancel()
+			if herr == nil && h.OK {
+				rep.add(Issue{
+					Check:    "contexts",
+					Severity: SeverityOK,
+					Path:     cname,
+					Message:  fmt.Sprintf("context %q (%s) is alive (pid %d)", cname, c.Type, h.PID),
+				})
+				continue
+			}
+			iss := Issue{
+				Check:      "contexts",
+				Severity:   SeverityWarn,
+				Path:       cname,
+				Message:    fmt.Sprintf("attached context %q bridge is not responding (stale socket %s)", cname, c.Socket),
+				Fixable:    true,
+				Suggestion: fmt.Sprintf("Run 'clilk doctor --fix' or 'clilk ctx detach %s' to clean up stale state", cname),
+			}
+			if fix {
+				_ = os.Remove(c.Socket)
+				delete(st.Contexts, cname)
+				ctxStateDirty = true
+				iss.Fixed = true
+				iss.Severity = SeverityOK
+				iss.Message = fmt.Sprintf("cleaned stale context %q", cname)
+			}
+			rep.add(iss)
+		}
+		if ctxStateDirty {
+			if err := state.Save(projectRoot, st); err != nil {
+				return nil, fmt.Errorf("save cleaned contexts state: %w", err)
+			}
+		}
+	}
+
+	// 6. Vite server.fs.allow & Docker symlink escape checks
 	if len(outsideTargets) > 0 {
 		checkViteFSAllow(projectRoot, outsideTargets, rep)
 		checkDockerSymlinkEscape(projectRoot, outsideTargets, rep)

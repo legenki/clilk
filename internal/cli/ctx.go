@@ -1,14 +1,27 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"clilk/internal/browser"
 	"clilk/internal/output"
 	"clilk/internal/state"
 )
+
+type ctxListItem struct {
+	Name        string            `json:"name"`
+	Type        string            `json:"type"`
+	State       string            `json:"state"`
+	PID         int               `json:"pid,omitempty"`
+	Socket      string            `json:"socket,omitempty"`
+	SelectedURL string            `json:"selected_url,omitempty"`
+	Meta        map[string]string `json:"meta,omitempty"`
+}
 
 func newCtxCmd(opts *rootOptions) *cobra.Command {
 	cmd := &cobra.Command{
@@ -16,7 +29,16 @@ func newCtxCmd(opts *rootOptions) *cobra.Command {
 		Short: "Manage live session contexts (browser, agent)",
 	}
 
-	listCmd := &cobra.Command{
+	cmd.AddCommand(
+		newCtxListCmd(opts),
+		newCtxAttachCmd(opts),
+		newCtxDetachCmd(opts),
+	)
+	return cmd
+}
+
+func newCtxListCmd(opts *rootOptions) *cobra.Command {
+	return &cobra.Command{
 		Use:   "list",
 		Short: "List currently attached contexts",
 		Args:  cobra.NoArgs,
@@ -35,47 +57,139 @@ func newCtxCmd(opts *rootOptions) *cobra.Command {
 				names = append(names, k)
 			}
 			sort.Strings(names)
-			list := make([]state.AttachedContext, 0, len(names))
+
+			items := make([]ctxListItem, 0, len(names))
 			for _, name := range names {
-				list = append(list, st.Contexts[name])
+				c := st.Contexts[name]
+				item := ctxListItem{
+					Name:   c.Name,
+					Type:   c.Type,
+					State:  "attached",
+					PID:    c.PID,
+					Socket: c.Socket,
+					Meta:   c.Meta,
+				}
+				if c.Socket != "" {
+					client := browser.NewBridgeClient(c.Socket)
+					hctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+					h, herr := client.Health(hctx)
+					cancel()
+					if herr == nil && h.OK {
+						item.State = "alive"
+						item.SelectedURL = h.SelectedURL
+					} else {
+						item.State = "stale"
+					}
+				}
+				items = append(items, item)
 			}
 
 			if opts.jsonOut {
-				return output.WriteJSON(cmd.OutOrStdout(), list)
+				return output.WriteJSON(cmd.OutOrStdout(), items)
 			}
 			out := cmd.OutOrStdout()
-			if len(list) == 0 {
+			if len(items) == 0 {
 				_, _ = fmt.Fprintln(out, "No contexts attached.")
 				return nil
 			}
 			tw := output.NewTabWriter(out)
-			_, _ = fmt.Fprintln(tw, "CONTEXT\tTYPE\tSOCKET")
-			for _, c := range list {
-				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\n", c.Name, c.Type, c.Socket)
+			_, _ = fmt.Fprintln(tw, "CONTEXT\tTYPE\tSTATE\tDETAIL")
+			for _, it := range items {
+				detail := it.SelectedURL
+				if detail == "" && it.Meta != nil {
+					detail = it.Meta["ws_url"]
+				}
+				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Name, it.Type, it.State, detail)
 			}
 			_ = tw.Flush()
 			return nil
 		},
 	}
+}
 
-	attachCmd := &cobra.Command{
+func newCtxAttachCmd(opts *rootOptions) *cobra.Command {
+	var host string
+	var port int
+	var match string
+	var launch bool
+
+	cmd := &cobra.Command{
 		Use:   "attach <browser|agent> [args...]",
-		Short: "Attach a live session context (Phase 2)",
+		Short: "Attach a live session context",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("ctx attach %q is planned for Phase 2 (Firefox WebDriver BiDi bridge / agent context)", args[0])
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+
+			switch args[0] {
+			case "browser":
+				res, err := browser.Attach(dir, browser.AttachOptions{
+					Host:   host,
+					Port:   port,
+					Match:  match,
+					Launch: launch,
+				})
+				if err != nil {
+					return err
+				}
+				if opts.jsonOut {
+					return output.WriteJSON(cmd.OutOrStdout(), res)
+				}
+				out := cmd.OutOrStdout()
+				if res.AlreadyAttached {
+					_, _ = fmt.Fprintf(out, "Browser context already attached (%s, pid %d)\n", res.WSURL, res.PID)
+				} else {
+					_, _ = fmt.Fprintf(out, "Attached browser context (%s, pid %d)\n", res.WSURL, res.PID)
+				}
+				if res.SelectedTab != nil && res.SelectedTab.URL != "" {
+					_, _ = fmt.Fprintf(out, "Selected tab: %s\n", res.SelectedTab.URL)
+				}
+				return nil
+
+			case "agent":
+				return fmt.Errorf("ctx attach agent is planned for Phase 3 (alongside 'clilk mcp')")
+			default:
+				return fmt.Errorf("unknown context %q (supported: browser)", args[0])
+			}
 		},
 	}
 
-	detachCmd := &cobra.Command{
+	cmd.Flags().StringVar(&host, "host", "", "Firefox remote debugging host (default 127.0.0.1)")
+	cmd.Flags().IntVar(&port, "port", 0, "Firefox remote debugging port (default from clilk.yaml or 9222)")
+	cmd.Flags().StringVar(&match, "match", "", "Immediately select tab matching URL or title substring")
+	cmd.Flags().BoolVar(&launch, "launch", false, "Launch Firefox with --remote-debugging-port if not running")
+	return cmd
+}
+
+func newCtxDetachCmd(opts *rootOptions) *cobra.Command {
+	return &cobra.Command{
 		Use:   "detach <name>",
-		Short: "Detach a live session context (Phase 2)",
+		Short: "Detach a live session context",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("ctx detach %q is planned for Phase 2 (Firefox WebDriver BiDi bridge / agent context)", args[0])
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+
+			switch args[0] {
+			case "browser":
+				res, err := browser.Detach(dir)
+				if err != nil {
+					return err
+				}
+				if opts.jsonOut {
+					return output.WriteJSON(cmd.OutOrStdout(), res)
+				}
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), res.Message)
+				return nil
+			case "agent":
+				return fmt.Errorf("ctx detach agent is planned for Phase 3")
+			default:
+				return fmt.Errorf("unknown context %q (supported: browser)", args[0])
+			}
 		},
 	}
-
-	cmd.AddCommand(listCmd, attachCmd, detachCmd)
-	return cmd
 }

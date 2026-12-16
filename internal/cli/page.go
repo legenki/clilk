@@ -1,34 +1,392 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
+
+	"clilk/internal/browser"
+	"clilk/internal/output"
 )
 
 func newPageCmd(opts *rootOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "page",
-		Short: "Inspect and control an attached Firefox browser tab (Phase 2)",
-	}
-
-	phase2Stub := func(use, short string) *cobra.Command {
-		return &cobra.Command{
-			Use:   use,
-			Short: short,
-			RunE: func(cmd *cobra.Command, args []string) error {
-				return fmt.Errorf("page %s is planned for Phase 2 (requires Firefox WebDriver BiDi bridge)", cmd.Name())
-			},
-		}
+		Short: "Inspect and control an attached Firefox browser tab",
 	}
 
 	cmd.AddCommand(
-		phase2Stub("tabs", "List open tabs in the attached browser (Phase 2)"),
-		phase2Stub("use", "Select active tab by index, --active, or --match (Phase 2)"),
-		phase2Stub("eval <js>", "Evaluate JavaScript in the selected tab (Phase 2)"),
-		phase2Stub("console", "Show console logs and failed asset requests (Phase 2)"),
-		phase2Stub("reload", "Reload the selected tab (Phase 2)"),
-		phase2Stub("screenshot [file]", "Capture a PNG screenshot of the selected tab (Phase 2)"),
+		newPageTabsCmd(opts),
+		newPageUseCmd(opts),
+		newPageEvalCmd(opts),
+		newPageConsoleCmd(opts),
+		newPageReloadCmd(opts),
+		newPageScreenshotCmd(opts),
+		newPageTitleCmd(opts),
 	)
 	return cmd
+}
+
+func newPageTabsCmd(opts *rootOptions) *cobra.Command {
+	return &cobra.Command{
+		Use:   "tabs",
+		Short: "List open tabs in the attached browser",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+			client, _, err := browser.ConnectedClient(dir)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			res, err := client.Tabs(ctx)
+			if err != nil {
+				return err
+			}
+			if opts.jsonOut {
+				return output.WriteJSON(cmd.OutOrStdout(), res)
+			}
+
+			out := cmd.OutOrStdout()
+			if len(res.Tabs) == 0 {
+				_, _ = fmt.Fprintln(out, "No open tabs found.")
+				return nil
+			}
+			tw := output.NewTabWriter(out)
+			_, _ = fmt.Fprintln(tw, "SEL\t#\tTITLE\tURL")
+			for _, t := range res.Tabs {
+				sel := " "
+				if t.Selected {
+					sel = "*"
+				}
+				title := t.Title
+				if title == "" {
+					title = "(untitled)"
+				}
+				_, _ = fmt.Fprintf(tw, "%s\t%d\t%s\t%s\n", sel, t.Index, title, t.URL)
+			}
+			_ = tw.Flush()
+			return nil
+		},
+	}
+}
+
+func newPageUseCmd(opts *rootOptions) *cobra.Command {
+	var active bool
+	var match string
+	var focus bool
+
+	cmd := &cobra.Command{
+		Use:   "use [<index>]",
+		Short: "Select a tab by 1-based index, --active, or --match",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+			req := browser.UseRequest{
+				Active: active,
+				Match:  match,
+				Focus:  focus,
+			}
+			if len(args) == 1 {
+				idx, convErr := strconv.Atoi(args[0])
+				if convErr != nil || idx <= 0 {
+					return fmt.Errorf("invalid tab index %q: expected positive integer", args[0])
+				}
+				req.Index = idx
+			}
+			if req.Index == 0 && !req.Active && req.Match == "" {
+				return fmt.Errorf("specify a tab index, --active, or --match <pattern>")
+			}
+
+			client, _, err := browser.ConnectedClient(dir)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			tab, err := client.Use(ctx, req)
+			if err != nil {
+				return err
+			}
+			if opts.jsonOut {
+				return output.WriteJSON(cmd.OutOrStdout(), tab)
+			}
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Using tab [%d] %s (%s)\n", tab.Index, tab.Title, tab.URL)
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&active, "active", false, "Select the currently active/visible tab")
+	cmd.Flags().StringVar(&match, "match", "", "Select the first tab matching URL or title substring")
+	cmd.Flags().BoolVar(&focus, "focus", false, "Bring the selected tab to front in Firefox")
+	return cmd
+}
+
+func newPageEvalCmd(opts *rootOptions) *cobra.Command {
+	var noAwait bool
+
+	cmd := &cobra.Command{
+		Use:   "eval <expression>",
+		Short: "Evaluate JavaScript in the selected tab",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+			client, _, err := browser.ConnectedClient(dir)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+
+			res, err := client.Eval(ctx, browser.EvalRequest{
+				Expression:   args[0],
+				AwaitPromise: !noAwait,
+			})
+			if err != nil {
+				return err
+			}
+
+			if opts.jsonOut {
+				if err := output.WriteJSON(cmd.OutOrStdout(), res); err != nil {
+					return err
+				}
+				if !res.OK {
+					return &ExitError{Code: 1}
+				}
+				return nil
+			}
+
+			if !res.OK {
+				msg := "JavaScript exception"
+				if res.Exception != nil {
+					msg = fmt.Sprintf("%s (line %d, col %d)", res.Exception.Text, res.Exception.LineNumber, res.Exception.ColumnNumber)
+				}
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "error: %s\n", msg)
+				return &ExitError{Code: 1}
+			}
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), res.Formatted)
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&noAwait, "no-await", false, "Do not await returned Promises")
+	return cmd
+}
+
+func newPageConsoleCmd(opts *rootOptions) *cobra.Command {
+	var errorsOnly bool
+	var networkOnly bool
+	var consoleOnly bool
+	var limit int
+	var clear bool
+
+	cmd := &cobra.Command{
+		Use:   "console",
+		Short: "Show buffered console logs and failed asset requests (4xx/5xx/fetch errors)",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+			client, _, err := browser.ConnectedClient(dir)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			res, err := client.Console(ctx, browser.ConsoleRequest{
+				ErrorsOnly:  errorsOnly,
+				NetworkOnly: networkOnly,
+				ConsoleOnly: consoleOnly,
+				Limit:       limit,
+				Clear:       clear,
+			})
+			if err != nil {
+				return err
+			}
+
+			if opts.jsonOut {
+				return output.WriteJSON(cmd.OutOrStdout(), res)
+			}
+
+			out := cmd.OutOrStdout()
+			if len(res.Entries) == 0 {
+				_, _ = fmt.Fprintln(out, "No console or failed network entries buffered.")
+				return nil
+			}
+			tw := output.NewTabWriter(out)
+			for _, e := range res.Entries {
+				tag := strings.ToUpper(e.Level)
+				if e.Kind == "network_http" || e.Kind == "network_error" {
+					tag = "NET:" + tag
+				}
+				_, _ = fmt.Fprintf(tw, "%s\t[%s]\t%s\n", e.Timestamp.Local().Format("15:04:05"), tag, e.Text)
+			}
+			_ = tw.Flush()
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&errorsOnly, "errors", false, "Show only errors (console errors, uncaught exceptions, failed requests)")
+	cmd.Flags().BoolVar(&networkOnly, "network", false, "Show only failed network/asset requests (4xx/5xx/fetch errors)")
+	cmd.Flags().BoolVar(&consoleOnly, "console", false, "Show only JS console/exception entries")
+	cmd.Flags().IntVar(&limit, "limit", 100, "Maximum number of recent entries to display (0 for all)")
+	cmd.Flags().BoolVar(&clear, "clear", false, "Clear buffered entries for this tab after displaying")
+	return cmd
+}
+
+func newPageReloadCmd(opts *rootOptions) *cobra.Command {
+	var ignoreCache bool
+	var wait string
+	var clearConsole bool
+
+	cmd := &cobra.Command{
+		Use:   "reload",
+		Short: "Reload the selected tab",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+			client, _, err := browser.ConnectedClient(dir)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+
+			res, err := client.Reload(ctx, browser.ReloadRequest{
+				IgnoreCache:  ignoreCache,
+				Wait:         wait,
+				ClearConsole: clearConsole,
+			})
+			if err != nil {
+				return err
+			}
+			if opts.jsonOut {
+				return output.WriteJSON(cmd.OutOrStdout(), res)
+			}
+			if res.URL != "" {
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Reloaded %s\n", res.URL)
+			} else {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Reloaded selected tab.")
+			}
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&ignoreCache, "ignore-cache", false, "Hard reload bypassing browser cache")
+	cmd.Flags().StringVar(&wait, "wait", "complete", "Wait readiness state: none, interactive, or complete")
+	cmd.Flags().BoolVar(&clearConsole, "clear-console", false, "Clear buffered console entries before reloading")
+	return cmd
+}
+
+type screenshotFileResult struct {
+	Context string `json:"context"`
+	Path    string `json:"path"`
+	Bytes   int    `json:"bytes"`
+}
+
+func newPageScreenshotCmd(opts *rootOptions) *cobra.Command {
+	return &cobra.Command{
+		Use:   "screenshot [file]",
+		Short: "Capture a PNG screenshot of the selected tab",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+			client, _, err := browser.ConnectedClient(dir)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+
+			pngBytes, ctxID, err := client.Screenshot(ctx, "")
+			if err != nil {
+				return err
+			}
+
+			outPath := ""
+			if len(args) == 1 {
+				outPath = args[0]
+				if !filepath.IsAbs(outPath) {
+					outPath = filepath.Join(dir, outPath)
+				}
+			} else {
+				outPath = filepath.Join(dir, fmt.Sprintf("clilk-screenshot-%s.png", time.Now().Format("20060102-150405")))
+			}
+
+			if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+				return fmt.Errorf("create screenshot dir: %w", err)
+			}
+			if err := os.WriteFile(outPath, pngBytes, 0o644); err != nil {
+				return fmt.Errorf("write screenshot %s: %w", outPath, err)
+			}
+
+			res := screenshotFileResult{
+				Context: ctxID,
+				Path:    outPath,
+				Bytes:   len(pngBytes),
+			}
+			if opts.jsonOut {
+				return output.WriteJSON(cmd.OutOrStdout(), res)
+			}
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Saved screenshot (%d bytes) → %s\n", res.Bytes, res.Path)
+			return nil
+		},
+	}
+}
+
+func newPageTitleCmd(opts *rootOptions) *cobra.Command {
+	return &cobra.Command{
+		Use:   "title",
+		Short: "Print the title and URL of the selected tab",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+			client, _, err := browser.ConnectedClient(dir)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			res, err := client.Title(ctx)
+			if err != nil {
+				return err
+			}
+			if opts.jsonOut {
+				return output.WriteJSON(cmd.OutOrStdout(), res)
+			}
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s (%s)\n", res.Title, res.URL)
+			return nil
+		},
+	}
 }
