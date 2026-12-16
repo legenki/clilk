@@ -81,12 +81,17 @@ type ConsoleRequest struct {
 	Limit       int    `json:"limit,omitempty"`
 	Clear       bool   `json:"clear,omitempty"`
 	Context     string `json:"context,omitempty"`
+	// Raw returns every buffered entry instead of grouping duplicates.
+	Raw bool `json:"raw,omitempty"`
 }
 
 type ConsoleResponse struct {
-	Context string         `json:"context"`
-	Count   int            `json:"count"`
-	Entries []ConsoleEntry `json:"entries"`
+	Context    string         `json:"context"`
+	Count      int            `json:"count"` // raw entries matched
+	Grouped    bool           `json:"grouped"`
+	GroupCount int            `json:"group_count,omitempty"`
+	Groups     []ConsoleGroup `json:"groups,omitempty"`
+	Entries    []ConsoleEntry `json:"entries,omitempty"`
 }
 
 type OpenRequest struct {
@@ -400,11 +405,15 @@ func (s *BridgeServer) handleConsole(w http.ResponseWriter, r *http.Request) {
 		Limit:       req.Limit,
 		Clear:       req.Clear,
 	})
-	writeBridgeJSON(w, http.StatusOK, ConsoleResponse{
-		Context: ctxID,
-		Count:   len(entries),
-		Entries: entries,
-	})
+	resp := ConsoleResponse{Context: ctxID, Count: len(entries)}
+	if req.Raw {
+		resp.Entries = entries
+	} else {
+		resp.Grouped = true
+		resp.Groups = GroupEntries(entries)
+		resp.GroupCount = len(resp.Groups)
+	}
+	writeBridgeJSON(w, http.StatusOK, resp)
 }
 
 func (s *BridgeServer) handleReload(w http.ResponseWriter, r *http.Request) {

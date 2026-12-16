@@ -15,7 +15,7 @@ type BrowserSnapshot struct {
 	SelectedURL   string                 `json:"selected_url,omitempty"`
 	SelectedTitle string                 `json:"selected_title,omitempty"`
 	ConsoleCount  int                    `json:"console_count"`
-	Console       []browser.ConsoleEntry `json:"console,omitempty"`
+	Console       []browser.ConsoleGroup `json:"console,omitempty"`
 }
 
 type ProcSnapshot struct {
@@ -71,7 +71,7 @@ func CollectSnapshotWithLimit(ctx context.Context, projectRoot string, consoleLi
 		}
 		if cons, cerr := client.Console(tctx, browser.ConsoleRequest{Limit: consoleLimit}); cerr == nil {
 			bSnap.ConsoleCount = cons.Count
-			bSnap.Console = cons.Entries
+			bSnap.Console = cons.Groups
 		}
 		cancel()
 		snap.Browser = bSnap

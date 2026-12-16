@@ -192,11 +192,23 @@ def main():
               short(p.stdout or p.stderr))
 
         # --- console buffer -------------------------------------------------
+        time.sleep(1)
+        p, raw = clilk(proj, "page", "console", "--errors", "--raw", "--json")
+        (OUT / "console-raw.json").write_text(json.dumps(raw, indent=2) + "\n")
         p, con = clilk(proj, "page", "console", "--errors", "--json")
-        entries = (con or {}).get("entries", [])
-        texts = " ".join((e.get("text", "") + " " + e.get("url", "")) for e in entries)
+        (OUT / "console-grouped.json").write_text(json.dumps(con, indent=2) + "\n")
+        groups = (con or {}).get("groups", [])
+        texts = " ".join(
+            " ".join([g.get("text", ""), g.get("url", ""), *g.get("related", [])]) for g in groups)
         check("console: deliberate console.error captured",
-              "deliberate console error" in texts, f"{len(entries)} error entries")
+              "deliberate console error" in texts,
+              f"{(raw or {}).get('count')} raw entries -> {len(groups)} groups")
+        font = [g for g in groups if g.get("url", "").endswith("Missing.woff2")]
+        check("console: font 404 and Firefox font warning folded into one group",
+              len(font) == 1 and any("downloadable font" in r for r in font[0].get("related", [])),
+              short(json.dumps(font), 300))
+        check("console: one group per problem (3 problems on the page)", len(groups) == 3,
+              "; ".join(short(g.get("text", ""), 60) for g in groups))
         check("console: 404 for missing.bin captured", "missing.bin" in texts, short(texts, 400))
         check("console: 404 for Missing.woff2 captured", "Missing.woff2" in texts,
               "font 404 depends on Firefox loading the font face")

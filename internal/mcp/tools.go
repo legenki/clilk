@@ -108,6 +108,7 @@ func toolDefinitions() []ToolDefinition {
 					"console_only": map[string]any{"type": "boolean", "description": "Only return JS console/exception entries"},
 					"limit":        map[string]any{"type": "integer", "description": "Max recent entries to return (default 100)"},
 					"clear":        map[string]any{"type": "boolean", "description": "Clear buffer after reading"},
+					"raw":          map[string]any{"type": "boolean", "description": "Return every entry instead of grouping duplicates (default: grouped, one item per problem with count and related messages)"},
 				},
 			},
 		},

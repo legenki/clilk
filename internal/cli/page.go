@@ -199,6 +199,7 @@ func newPageConsoleCmd(opts *rootOptions) *cobra.Command {
 	var consoleOnly bool
 	var limit int
 	var clear bool
+	var raw bool
 
 	cmd := &cobra.Command{
 		Use:   "console",
@@ -222,6 +223,7 @@ func newPageConsoleCmd(opts *rootOptions) *cobra.Command {
 				ConsoleOnly: consoleOnly,
 				Limit:       limit,
 				Clear:       clear,
+				Raw:         raw,
 			})
 			if err != nil {
 				return err
@@ -232,17 +234,31 @@ func newPageConsoleCmd(opts *rootOptions) *cobra.Command {
 			}
 
 			out := cmd.OutOrStdout()
-			if len(res.Entries) == 0 {
+			if res.Count == 0 {
 				_, _ = fmt.Fprintln(out, "No console or failed network entries buffered.")
+				return nil
+			}
+			if res.Grouped {
+				tw := output.NewTabWriter(out)
+				for _, g := range res.Groups {
+					times := ""
+					if g.Count > 1 {
+						times = fmt.Sprintf("  (x%d)", g.Count)
+					}
+					_, _ = fmt.Fprintf(tw, "%s\t[%s]\t%s%s\n", g.FirstSeen.Local().Format("15:04:05"), consoleTag(g.Kind, g.Level), g.Text, times)
+					for _, r := range g.Related {
+						_, _ = fmt.Fprintf(tw, "\t\t  related: %s\n", r)
+					}
+				}
+				_ = tw.Flush()
+				if res.Count != len(res.Groups) {
+					_, _ = fmt.Fprintf(out, "%d entries grouped into %d problems (--raw to see all)\n", res.Count, len(res.Groups))
+				}
 				return nil
 			}
 			tw := output.NewTabWriter(out)
 			for _, e := range res.Entries {
-				tag := strings.ToUpper(e.Level)
-				if e.Kind == "network_http" || e.Kind == "network_error" {
-					tag = "NET:" + tag
-				}
-				_, _ = fmt.Fprintf(tw, "%s\t[%s]\t%s\n", e.Timestamp.Local().Format("15:04:05"), tag, e.Text)
+				_, _ = fmt.Fprintf(tw, "%s\t[%s]\t%s\n", e.Timestamp.Local().Format("15:04:05"), consoleTag(e.Kind, e.Level), e.Text)
 			}
 			_ = tw.Flush()
 			return nil
@@ -254,7 +270,16 @@ func newPageConsoleCmd(opts *rootOptions) *cobra.Command {
 	cmd.Flags().BoolVar(&consoleOnly, "console", false, "Show only JS console/exception entries")
 	cmd.Flags().IntVar(&limit, "limit", 100, "Maximum number of recent entries to display (0 for all)")
 	cmd.Flags().BoolVar(&clear, "clear", false, "Clear buffered entries for this tab after displaying")
+	cmd.Flags().BoolVar(&raw, "raw", false, "Show every buffered entry instead of grouping duplicates of the same problem")
 	return cmd
+}
+
+func consoleTag(kind, level string) string {
+	tag := strings.ToUpper(level)
+	if kind == "network_http" || kind == "network_error" {
+		tag = "NET:" + tag
+	}
+	return tag
 }
 
 func newPageOpenCmd(opts *rootOptions) *cobra.Command {

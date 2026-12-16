@@ -315,8 +315,12 @@ func TestCLIPageAndContextCommandsEndToEnd(t *testing.T) {
 
 	// page console --json
 	out, _, err = runCLI(t, proj, "page", "console", "--json")
-	if err != nil || !strings.Contains(out, `"entries"`) {
+	if err != nil || !strings.Contains(out, `"grouped": true`) {
 		t.Fatalf("page console failed: err=%v out=%s", err, out)
+	}
+	out, _, err = runCLI(t, proj, "page", "console", "--raw", "--json")
+	if err != nil || !strings.Contains(out, `"grouped": false`) {
+		t.Fatalf("page console --raw failed: err=%v out=%s", err, out)
 	}
 
 	// page reload --json

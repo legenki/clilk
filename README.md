@@ -42,7 +42,7 @@ clilk mcp --print-config        # ready-to-paste JSON for your MCP client
 | `linked_proc_restart` | Clean process-group restart, optionally waiting for the port |
 | `linked_page_open` | Open a dev URL in a new tab (or the selected one) and select it |
 | `linked_page_tabs` / `linked_page_use` | List Firefox tabs, select one by index, active tab or URL match |
-| `linked_page_console` | Console logs, JS exceptions and failed requests for the selected tab |
+| `linked_page_console` | Console logs, JS exceptions and failed requests for the selected tab, grouped by problem (a 404 and Firefox's own warning about the same URL become one item) |
 | `linked_page_eval` | Evaluate JS in the selected tab (dev origins only, see Security) |
 | `linked_page_reload` | Reload, optionally bypassing cache and clearing the console buffer |
 | `linked_page_screenshot` | PNG returned as an MCP image block (dev origins only) |
@@ -80,7 +80,7 @@ clilk page open http://localhost:5173 [--here]   # new tab (or the selected one)
 clilk page tabs
 clilk page use --match "localhost:5173" [--focus]
 clilk page title
-clilk page console [--errors] [--network] [--console] [--clear]
+clilk page console [--errors] [--network] [--console] [--clear] [--raw]   # one line per problem; --raw for every entry
 clilk page eval "redraw()"
 clilk page reload [--ignore-cache] [--clear-console]
 clilk page screenshot [file.png]
