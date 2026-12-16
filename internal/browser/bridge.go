@@ -36,6 +36,8 @@ type BridgeConfig struct {
 	// EvalAllow restricts eval and screenshots to matching page origins.
 	// Empty means DefaultEvalAllow (local dev origins only).
 	EvalAllow []string
+	// Cache is "bypass" (default, like DevTools' "Disable cache") or "default".
+	Cache string
 }
 
 type TabInfo struct {
@@ -174,6 +176,18 @@ func NewBridgeServer(ctx context.Context, cfg BridgeConfig) (*BridgeServer, erro
 		_ = bidi.EndSession(ctx)
 		_ = bidi.Close()
 		return nil, fmt.Errorf("subscribe to BiDi events: %w", err)
+	}
+
+	if cfg.Cache != "default" {
+		// Like DevTools' "Disable cache": in a dev loop files change under the
+		// same URLs, and a stale cached page sends agents chasing ghosts.
+		// Scoped to this BiDi session; ends with it. Best effort (Firefox 129+).
+		cctx, ccancel := context.WithTimeout(ctx, 3*time.Second)
+		err := bidi.SetCacheBehavior(cctx, "bypass", nil)
+		ccancel()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "clilk bridge: could not disable cache: %v\n", err)
+		}
 	}
 
 	srv := &BridgeServer{

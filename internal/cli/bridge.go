@@ -46,14 +46,17 @@ func newBridgeCmd(opts *rootOptions) *cobra.Command {
 			}
 			wsURL := fmt.Sprintf("ws://%s/session", net.JoinHostPort(host, strconv.Itoa(port)))
 			var evalAllow []string
+			cache := ""
 			if cfg, err := config.Load(dir); err == nil && cfg.Contexts.Browser != nil {
 				evalAllow = cfg.Contexts.Browser.EvalAllow
+				cache = cfg.Contexts.Browser.Cache
 			}
 			return browser.RunBridge(context.Background(), browser.BridgeConfig{
 				ProjectRoot: dir,
 				WSURL:       wsURL,
 				SocketPath:  socketPath,
 				EvalAllow:   evalAllow,
+				Cache:       cache,
 			})
 		},
 	}

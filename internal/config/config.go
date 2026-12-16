@@ -70,6 +70,9 @@ type BrowserContextConfig struct {
 	// EvalAllow limits page eval/screenshot to these origins
 	// (default: local dev hosts only; "*" disables the guard).
 	EvalAllow []string `yaml:"eval_allow,omitempty"`
+	// Cache is "bypass" (default: the bridge disables the browser cache, like
+	// DevTools' "Disable cache") or "default" to keep normal caching.
+	Cache string `yaml:"cache,omitempty"`
 	// Profile is the Firefox profile directory used by --launch.
 	// Empty means a dedicated CLILK dev profile; "default" means your normal profile.
 	Profile string `yaml:"profile,omitempty"`

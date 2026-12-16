@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -353,7 +354,16 @@ func (c *BiDiClient) Reload(ctx context.Context, contextID string, ignoreCache b
 		"wait":    wait,
 	}
 	if ignoreCache {
-		params["ignoreCache"] = true
+		// Firefox rejects browsingContext.reload's ignoreCache ("not supported
+		// yet"), so bypass the cache for this tab around a plain reload instead.
+		if err := c.SetCacheBehavior(ctx, "bypass", []string{contextID}); err != nil {
+			return nil, fmt.Errorf("bypass cache for reload: %w", err)
+		}
+		defer func() {
+			rctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = c.SetCacheBehavior(rctx, "default", []string{contextID})
+		}()
 	}
 	raw, err := c.Call(ctx, "browsingContext.reload", params)
 	if err != nil {
@@ -369,6 +379,17 @@ func (c *BiDiClient) Reload(ctx context.Context, contextID string, ignoreCache b
 		Navigation: res.Navigation,
 		URL:        res.URL,
 	}, nil
+}
+
+// SetCacheBehavior switches the network cache between "default" and "bypass",
+// for all tabs (contexts == nil) or for the given top-level tabs.
+func (c *BiDiClient) SetCacheBehavior(ctx context.Context, behavior string, contexts []string) error {
+	params := map[string]any{"cacheBehavior": behavior}
+	if len(contexts) > 0 {
+		params["contexts"] = contexts
+	}
+	_, err := c.Call(ctx, "network.setCacheBehavior", params)
+	return err
 }
 
 // CreateTab opens a new foreground tab (about:blank) and returns its context ID.

@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 )
@@ -158,6 +159,14 @@ func TestBridgeServerAndClientRoundtrip(t *testing.T) {
 	rel, err := client.Reload(ctx, ReloadRequest{IgnoreCache: true})
 	if err != nil || mock.reloadedID != "ctx-2" || rel.Context != "ctx-2" {
 		t.Fatalf("Reload: %+v reloadedID=%q err=%v", rel, mock.reloadedID, err)
+	}
+	mock.mu.Lock()
+	cacheCalls := strings.Join(mock.cacheCalls, ",")
+	mock.mu.Unlock()
+	// session start disables cache globally; --ignore-cache bypasses per tab
+	// around the reload and restores it, since Firefox rejects ignoreCache
+	if cacheCalls != "bypass:0,bypass:1,default:1" {
+		t.Fatalf("unexpected network.setCacheBehavior calls: %s", cacheCalls)
 	}
 
 	// Screenshot

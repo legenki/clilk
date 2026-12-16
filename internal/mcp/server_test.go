@@ -131,7 +131,7 @@ func TestMCPBrowserToolsIncludingImageScreenshot(t *testing.T) {
 			switch req.Method {
 			case "session.new":
 				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{"sessionId": "s1"}}
-			case "session.subscribe", "session.end":
+			case "session.subscribe", "session.end", "network.setCacheBehavior":
 				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{}}
 			case "browsingContext.getTree":
 				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{

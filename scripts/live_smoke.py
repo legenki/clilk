@@ -224,6 +224,20 @@ def main():
         check("console refills after reload", (con2 or {}).get("count", 0) >= 2,
               f"count={(con2 or {}).get('count')}")
 
+        # stale-cache trap: same mtime, new content (python http.server would answer 304)
+        idx = proj / "index.html"
+        st = idx.stat()
+        idx.write_text(PAGE.replace("<title>CLILK live check</title>", "<title>CLILK live check v2</title>"))
+        os.utime(idx, (st.st_atime, st.st_mtime))
+        clilk(proj, "page", "reload", "--json")
+        time.sleep(1)
+        _, t3 = clilk(proj, "page", "title", "--json")
+        check("reload shows new content despite unchanged mtime (cache bypass)",
+              (t3 or {}).get("title") == "CLILK live check v2", f"title={(t3 or {}).get('title')!r}")
+        p, _ = clilk(proj, "page", "reload", "--ignore-cache", "--json")
+        check("reload --ignore-cache works on Firefox", p.returncode == 0, short(p.stderr or p.stdout, 200))
+        time.sleep(1)
+
         shot = OUT / "dev-tab.png"
         p, _ = clilk(proj, "page", "screenshot", str(shot), "--json")
         check("screenshot of dev tab", shot.exists() and shot.stat().st_size > 1000,

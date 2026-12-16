@@ -24,6 +24,7 @@ type mockBiDiServer struct {
 	activatedID string
 	reloadedID  string
 	tabs        []map[string]any
+	cacheCalls  []string
 }
 
 func newMockBiDiServer(t *testing.T) *mockBiDiServer {
@@ -112,8 +113,17 @@ func newMockBiDiServer(t *testing.T) *mockBiDiServer {
 				m.mu.Unlock()
 				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{}}
 			case "browsingContext.reload":
-				var p struct{ Context string }
+				var p struct {
+					Context     string
+					IgnoreCache *bool `json:"ignoreCache"`
+				}
 				_ = json.Unmarshal(req.Params, &p)
+				if p.IgnoreCache != nil {
+					// what Firefox 162 answers
+					resp = map[string]any{"type": "error", "id": req.ID, "error": "unsupported operation",
+						"message": `Argument "ignoreCache" is not supported yet.`}
+					break
+				}
 				m.mu.Lock()
 				m.reloadedID = p.Context
 				m.mu.Unlock()
@@ -122,6 +132,16 @@ func newMockBiDiServer(t *testing.T) *mockBiDiServer {
 					"id":     req.ID,
 					"result": map[string]any{"navigation": "nav-1", "url": "http://localhost:5173/sketch"},
 				}
+			case "network.setCacheBehavior":
+				var p struct {
+					CacheBehavior string   `json:"cacheBehavior"`
+					Contexts      []string `json:"contexts"`
+				}
+				_ = json.Unmarshal(req.Params, &p)
+				m.mu.Lock()
+				m.cacheCalls = append(m.cacheCalls, fmt.Sprintf("%s:%d", p.CacheBehavior, len(p.Contexts)))
+				m.mu.Unlock()
+				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{}}
 			case "browsingContext.captureScreenshot":
 				// Minimal valid PNG header bytes
 				pngBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 0}
