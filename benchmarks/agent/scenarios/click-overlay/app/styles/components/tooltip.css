@@ -1,0 +1,2 @@
+[data-tooltip] { position: relative; }
+[data-tooltip]:hover::after { content: attr(data-tooltip); position: absolute; bottom: calc(100% + 6px); right: 0; white-space: nowrap; padding: .25rem .5rem; border-radius: 4px; background: #343a40; color: #fff; font-size: .8rem; pointer-events: none; }

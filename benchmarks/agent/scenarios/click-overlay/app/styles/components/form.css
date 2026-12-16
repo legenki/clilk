@@ -1,0 +1,5 @@
+.form { display: grid; gap: 1rem; }
+.form label { display: grid; gap: .3rem; }
+.form label:has(input[type=checkbox]) { display: flex; align-items: center; gap: .5rem; }
+.actions { display: flex; justify-content: flex-end; }
+.status { min-height: 1.2em; color: #2b8a3e; }

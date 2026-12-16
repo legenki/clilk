@@ -1,0 +1,25 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Sketch settings</title>
+<link rel="stylesheet" href="/styles/base.css">
+<link rel="stylesheet" href="/styles/layout.css">
+<link rel="stylesheet" href="/styles/components/button.css">
+<link rel="stylesheet" href="/styles/components/form.css">
+<link rel="stylesheet" href="/styles/components/toast.css">
+<link rel="stylesheet" href="/styles/components/tooltip.css">
+</head>
+<body>
+<header class="topbar"><span class="brand">Sketchbook</span></header>
+<main class="page">
+  <h1>Sketch settings</h1>
+  <form id="settings" class="form">
+    <label>Name <input name="name" value="Flow field"></label>
+    <label>Seed <input name="seed" type="number" value="42"></label>
+    <label><input name="loop" type="checkbox" checked> Loop animation</label>
+    <div class="actions"><button type="button" id="save" class="btn btn-primary" data-tooltip="Save changes">Save</button></div>
+    <p id="status" class="status"></p>
+  </form>
+</main>
+<div id="toasts" class="toast-layer" aria-live="polite"></div>
+<script src="/js/toast.js"></script>
+<script src="/js/settings.js"></script>
+</body></html>

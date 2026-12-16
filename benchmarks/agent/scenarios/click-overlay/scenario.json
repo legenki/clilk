@@ -1,0 +1,13 @@
+{
+  "symptom": "Clicking the Save button does nothing: no 'Saved' message appears and nothing is stored.",
+  "server": "static",
+  "grade": {
+    "all": [
+      "overlay|layer|cover|intercept|pointer-events|elementfrompoint|on top|blocks|swallow"
+    ],
+    "any": [
+      "toast|pointer-events|inset|z-index"
+    ]
+  },
+  "truth": "The empty .toast-layer is position:fixed; inset:0; z-index:20 without pointer-events:none, so it sits on top of the page and swallows the click; the Save handler itself works."
+}

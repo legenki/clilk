@@ -50,7 +50,9 @@ CONDITIONS = ["bash", "ffmcp", "clilk"]
 FF_PACKAGE = "@mozilla/firefox-devtools-mcp@latest"
 DEFAULT_FF_ARGS = ["--headless", "--tool-preset", "developer"]
 BASE_TOOLS = ["Bash", "Read", "Grep", "Glob"]
-DENIED_TOOLS = ["Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task"]
+# Skill: without --bare, Claude Code loads the user's own skills (the pilot
+# called one in every run); keep the agent the same across machines.
+DENIED_TOOLS = ["Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Skill"]
 
 PROMPT = """You are debugging a local web app.
 
@@ -158,7 +160,7 @@ def detect_bare():
 
 def prepare_project(name, sc, root):
     proj = root / "project"
-    shutil.copytree(SCENARIOS / name / "app", proj, symlinks=True)
+    shutil.copytree(SCENARIOS / name / "app", proj, symlinks=True, copy_function=shutil.copy)
     sh(["git", "init", "-q", str(proj)])
     if sc.get("setup") == "dangling_models_link":
         models = root / "shared-models"
@@ -174,8 +176,9 @@ def start_server(cond, sc, proj, root):
     if cond == "clilk":
         clilk(proj, "devtap", "up", "--port", str(HTTP_PORT), "--wait", "--cmd", cmd, check=True, timeout=30)
         return lambda: clilk(proj, "devtap", "down", timeout=30)
-    log = open(root / "server.log", "w")  # outside the project: the agent cannot see it
-    p = subprocess.Popen(cmd, shell=True, cwd=proj, stdout=log, stderr=subprocess.STDOUT,
+    # Like a terminal the agent cannot read. A log file is not invisible: in the
+    # pilot the agent found it through lsof on the server PID.
+    p = subprocess.Popen(cmd, shell=True, cwd=proj, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
     if not wait_port(HTTP_PORT):
         raise RuntimeError("dev server did not start")
@@ -186,7 +189,6 @@ def start_server(cond, sc, proj, root):
             p.wait(10)
         except Exception:
             pass
-        log.close()
     return stop
 
 
@@ -227,6 +229,7 @@ def parse_transcript(lines):
     usage = result.get("usage") or {}
     return {
         "tool_calls": len(tools),
+        "work_calls": len([t for t in tools if t not in ("ToolSearch", "Skill")]),
         "tools": tools,
         "num_turns": result.get("num_turns"),
         "subtype": result.get("subtype"),
@@ -338,13 +341,14 @@ def render_report(recs):
              "Conditions: **bash** = Bash/Read/Grep/Glob only; **ffmcp** = + Mozilla firefox-devtools-mcp; "
              "**clilk** = + clilk mcp (warm Firefox + devtap logs). All three can read the project and curl the dev server.", "",
              "## Overall", "",
-             "| Condition | Runs | Correct | Median tool calls (correct runs) | Median tokens | Median time | Median cost |",
-             "|---|---:|---:|---:|---:|---:|---:|"]
+             "| Condition | Runs | Correct | Median tool calls (correct runs) | Median work calls | Median tokens | Median time | Median cost |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for c in conds:
         rs = [r for r in recs if r["condition"] == c]
         ok = [r for r in rs if r.get("correct")]
         lines.append(f"| {c} | {len(rs)} | {len(ok)}/{len(rs)} ({100 * len(ok) / len(rs):.0f}%) | "
-                     f"{fmt(med([r.get('tool_calls') for r in ok]), 1)} | {fmt(med([tokens(r) for r in rs]))} | "
+                     f"{fmt(med([r.get('tool_calls') for r in ok]), 1)} | {fmt(med([r.get('work_calls') for r in ok]), 1)} | "
+                     f"{fmt(med([tokens(r) for r in rs]))} | "
                      f"{fmt(med([r.get('wall_s') for r in rs]), 0)} s | {fmt(med([r.get('cost_usd') for r in rs]), 3, '$')} |")
 
     lines += ["", "## Per scenario", "",
@@ -364,6 +368,8 @@ def render_report(recs):
     lines += ["", "## Notes", "",
               "- *Correct* = the final `ROOT CAUSE:` line matches the scenario's grading patterns "
               "(see `scenarios/*/scenario.json`); runs without that line are graded on the whole answer.",
+              "- *Work calls* = tool calls minus `ToolSearch` (Claude Code loads MCP tool schemas on demand, "
+              "so MCP conditions pay one or two extra calls for that).",
               "- Tokens include cache reads and writes; the cost column is what Claude Code reports and depends on your plan.",
               f"- Runs that failed to execute: {len(errs)}." + (" See `error` in results.jsonl." if errs else ""),
               ""]
