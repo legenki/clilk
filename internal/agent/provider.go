@@ -3,6 +3,8 @@ package agent
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -11,9 +13,16 @@ import (
 	"clilk/internal/state"
 )
 
+const (
+	ModeAPI = "api"
+	ModeCLI = "cli"
+)
+
 type ProviderPreset struct {
 	Name            string
-	BaseURL         string
+	Mode            string // "api" or "cli"
+	Binary          string // CLI binary name for ModeCLI
+	BaseURL         string // HTTP base URL for ModeAPI
 	Model           string
 	APIKeyEnv       string
 	FallbackKeyEnvs []string
@@ -21,8 +30,28 @@ type ProviderPreset struct {
 }
 
 var presets = map[string]ProviderPreset{
+	"agy": {
+		Name:        "agy",
+		Mode:        ModeCLI,
+		Binary:      "agy",
+		RequiresKey: false,
+	},
+	"claude": {
+		Name:        "claude",
+		Mode:        ModeCLI,
+		Binary:      "claude",
+		RequiresKey: false,
+	},
+	"fm": {
+		Name:        "fm",
+		Mode:        ModeCLI,
+		Binary:      "fm",
+		Model:       "system",
+		RequiresKey: false,
+	},
 	"grok": {
 		Name:            "grok",
+		Mode:            ModeAPI,
 		BaseURL:         "https://api.x.ai/v1",
 		Model:           "grok-3-mini",
 		APIKeyEnv:       "XAI_API_KEY",
@@ -31,6 +60,7 @@ var presets = map[string]ProviderPreset{
 	},
 	"local": {
 		Name:            "local",
+		Mode:            ModeAPI,
 		BaseURL:         "http://127.0.0.1:11434/v1",
 		Model:           "llama3.2",
 		APIKeyEnv:       "CLILK_LOCAL_API_KEY",
@@ -39,6 +69,7 @@ var presets = map[string]ProviderPreset{
 	},
 	"openai": {
 		Name:            "openai",
+		Mode:            ModeAPI,
 		BaseURL:         "https://api.openai.com/v1",
 		Model:           "gpt-4o-mini",
 		APIKeyEnv:       "OPENAI_API_KEY",
@@ -47,17 +78,56 @@ var presets = map[string]ProviderPreset{
 	},
 }
 
+func IsKnownProvider(name string) bool {
+	_, ok := presets[strings.ToLower(strings.TrimSpace(name))]
+	return ok
+}
+
+func FindCLIBinary(name string) string {
+	if name == "" {
+		return ""
+	}
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+
+	home, _ := os.UserHomeDir()
+	var candidates []string
+	switch name {
+	case "agy":
+		if home != "" {
+			candidates = append(candidates, filepath.Join(home, ".local", "bin", "agy"))
+		}
+	case "claude":
+		candidates = append(candidates, "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
+		if home != "" {
+			candidates = append(candidates, filepath.Join(home, ".local", "bin", "claude"))
+		}
+	case "fm":
+		candidates = append(candidates, "/usr/bin/fm")
+	}
+	for _, c := range candidates {
+		if info, err := os.Stat(c); err == nil && !info.IsDir() {
+			return c
+		}
+	}
+	return ""
+}
+
 type ResolveOptions struct {
 	Provider  string
 	Model     string
 	BaseURL   string
 	APIKeyEnv string
+	Binary    string
 }
 
 type Settings struct {
 	Provider    string `json:"provider"`
-	Model       string `json:"model"`
-	BaseURL     string `json:"base_url"`
+	Mode        string `json:"mode"`
+	Binary      string `json:"binary,omitempty"`
+	Model       string `json:"model,omitempty"`
+	BaseURL     string `json:"base_url,omitempty"`
 	APIKeyEnv   string `json:"api_key_env,omitempty"`
 	RequiresKey bool   `json:"requires_key"`
 	APIKeySet   bool   `json:"api_key_set"`
@@ -73,13 +143,16 @@ type AttachOptions struct {
 	Model     string
 	BaseURL   string
 	APIKeyEnv string
+	Binary    string
 }
 
 type AttachResult struct {
 	Context   string `json:"context"`
 	Provider  string `json:"provider"`
-	Model     string `json:"model"`
-	BaseURL   string `json:"base_url"`
+	Mode      string `json:"mode"`
+	Binary    string `json:"binary,omitempty"`
+	Model     string `json:"model,omitempty"`
+	BaseURL   string `json:"base_url,omitempty"`
 	APIKeyEnv string `json:"api_key_env,omitempty"`
 	APIKeySet bool   `json:"api_key_set"`
 	Warning   string `json:"warning,omitempty"`
@@ -115,7 +188,6 @@ func ResolveSettings(projectRoot string, override ResolveOptions) (*Settings, er
 
 	preset, known := presets[provider]
 
-	// Collect layered config values
 	var cfgModel, cfgBaseURL, cfgKeyEnv string
 	if cfg != nil && cfg.Contexts.Agent != nil {
 		cfgModel = cfg.Contexts.Agent.Model
@@ -123,20 +195,36 @@ func ResolveSettings(projectRoot string, override ResolveOptions) (*Settings, er
 		cfgKeyEnv = cfg.Contexts.Agent.APIKeyEnv
 	}
 
-	var stModel, stBaseURL, stKeyEnv string
+	var stModel, stBaseURL, stKeyEnv, stBinary string
 	if st != nil {
 		if attached, ok := st.Contexts["agent"]; ok {
 			if attached.Meta["provider"] == "" || strings.EqualFold(attached.Meta["provider"], provider) {
 				stModel = attached.Meta["model"]
 				stBaseURL = attached.Meta["base_url"]
 				stKeyEnv = attached.Meta["api_key_env"]
+				stBinary = attached.Meta["binary"]
 			}
 		}
 	}
 
+	// CLI-backed providers (agy, claude, fm) — zero API keys required.
+	if known && preset.Mode == ModeCLI {
+		model := firstNonEmpty(override.Model, stModel, cfgModel, preset.Model)
+		bin := firstNonEmpty(override.Binary, stBinary, FindCLIBinary(preset.Binary))
+		return &Settings{
+			Provider:    provider,
+			Mode:        ModeCLI,
+			Binary:      bin,
+			Model:       model,
+			RequiresKey: false,
+			APIKeySet:   false,
+		}, nil
+	}
+
+	// HTTP OpenAI-compatible API providers (grok, local, openai, or custom base-url).
 	baseURL := firstNonEmpty(override.BaseURL, stBaseURL, cfgBaseURL, os.Getenv("CLILK_AGENT_BASE_URL"), preset.BaseURL)
 	if !known && baseURL == "" {
-		return nil, fmt.Errorf("unknown agent provider %q (supported: grok, local, openai; or pass --base-url)", provider)
+		return nil, fmt.Errorf("unknown agent provider %q (supported: agy, claude, fm, grok, local, openai; or pass --base-url)", provider)
 	}
 	baseURL = strings.TrimRight(baseURL, "/")
 
@@ -168,6 +256,7 @@ func ResolveSettings(projectRoot string, override ResolveOptions) (*Settings, er
 
 	return &Settings{
 		Provider:    provider,
+		Mode:        ModeAPI,
 		Model:       model,
 		BaseURL:     baseURL,
 		APIKeyEnv:   apiKeyEnv,
@@ -183,6 +272,7 @@ func Attach(projectRoot string, opts AttachOptions) (*AttachResult, error) {
 		Model:     opts.Model,
 		BaseURL:   opts.BaseURL,
 		APIKeyEnv: opts.APIKeyEnv,
+		Binary:    opts.Binary,
 	})
 	if err != nil {
 		return nil, err
@@ -193,17 +283,30 @@ func Attach(projectRoot string, opts AttachOptions) (*AttachResult, error) {
 		return nil, err
 	}
 
-	// Never store raw API key values — only the env var name.
+	// Never store raw API key values — only env var name or CLI binary path.
+	meta := map[string]string{
+		"provider": settings.Provider,
+		"mode":     settings.Mode,
+	}
+	if settings.Model != "" {
+		meta["model"] = settings.Model
+	}
+	if settings.Mode == ModeCLI {
+		if settings.Binary != "" {
+			meta["binary"] = settings.Binary
+		}
+	} else {
+		meta["base_url"] = settings.BaseURL
+		if settings.APIKeyEnv != "" {
+			meta["api_key_env"] = settings.APIKeyEnv
+		}
+	}
+
 	st.Contexts["agent"] = state.AttachedContext{
 		Name:       "agent",
 		Type:       settings.Provider,
 		AttachedAt: time.Now().UTC(),
-		Meta: map[string]string{
-			"provider":    settings.Provider,
-			"model":       settings.Model,
-			"base_url":    settings.BaseURL,
-			"api_key_env": settings.APIKeyEnv,
-		},
+		Meta:       meta,
 	}
 	if err := state.Save(projectRoot, st); err != nil {
 		return nil, err
@@ -213,12 +316,16 @@ func Attach(projectRoot string, opts AttachOptions) (*AttachResult, error) {
 	res := &AttachResult{
 		Context:   "agent",
 		Provider:  settings.Provider,
+		Mode:      settings.Mode,
+		Binary:    settings.Binary,
 		Model:     settings.Model,
 		BaseURL:   settings.BaseURL,
 		APIKeyEnv: settings.APIKeyEnv,
 		APIKeySet: settings.APIKeySet,
 	}
-	if settings.RequiresKey && !settings.APIKeySet && settings.APIKeyEnv != "" {
+	if settings.Mode == ModeCLI && settings.Binary == "" {
+		res.Warning = fmt.Sprintf("CLI binary %q not found in PATH", settings.Provider)
+	} else if settings.Mode == ModeAPI && settings.RequiresKey && !settings.APIKeySet && settings.APIKeyEnv != "" {
 		res.Warning = fmt.Sprintf("environment variable %s is not set; export it before running 'clilk ask'", settings.APIKeyEnv)
 	}
 	return res, nil

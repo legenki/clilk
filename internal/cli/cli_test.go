@@ -381,3 +381,67 @@ func TestCLIAgentAndMCPConfigCommands(t *testing.T) {
 		t.Fatalf("mcp --print-config failed: err=%v out=%s", err, out)
 	}
 }
+
+func TestParseAskArgs(t *testing.T) {
+	cases := []struct {
+		explicit     string
+		args         []string
+		wantProvider string
+		wantPrompt   string
+	}{
+		{"", []string{"agy", "check console"}, "agy", "check console"},
+		{"", []string{"claude", "check", "console"}, "claude", "check console"},
+		{"", []string{"fm"}, "fm", ""},
+		{"", []string{"grok", "hi"}, "grok", "hi"},
+		{"", []string{"claude is great"}, "", "claude is great"},
+		{"grok", []string{"agy", "vs", "claude"}, "grok", "agy vs claude"},
+	}
+	for _, tc := range cases {
+		p, pr := ParseAskArgs(tc.explicit, tc.args)
+		if p != tc.wantProvider || pr != tc.wantPrompt {
+			t.Errorf("ParseAskArgs(%q, %v) = (%q, %q), want (%q, %q)", tc.explicit, tc.args, p, pr, tc.wantProvider, tc.wantPrompt)
+		}
+	}
+}
+
+func TestCLIAskWithKeylessCLIBackendsAndPipe(t *testing.T) {
+	proj := t.TempDir()
+	binDir := t.TempDir()
+
+	for _, name := range []string{"agy", "claude", "fm"} {
+		script := "#!/bin/sh\necho \"FROM_" + strings.ToUpper(name) + "\"\n"
+		if err := os.WriteFile(filepath.Join(binDir, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	// Direct shorthand: clilk ask agy/claude/fm "..."
+	for _, name := range []string{"agy", "claude", "fm"} {
+		out, _, err := runCLI(t, proj, "ask", name, "hello world", "--no-context", "--json")
+		if err != nil || !strings.Contains(out, `"FROM_`+strings.ToUpper(name)+`"`) {
+			t.Fatalf("clilk ask %s failed: err=%v out=%s", name, err, out)
+		}
+	}
+
+	// Piped stdin: echo "from pipe" | clilk ask fm --json
+	cmd, _ := NewRootCmd()
+	var stdout, stderr bytes.Buffer
+	cmd.SetIn(strings.NewReader("from pipe"))
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs(NormalizeArgs([]string{"-C", proj, "ask", "fm", "--no-context", "--json"}))
+	if err := cmd.Execute(); err != nil || !strings.Contains(stdout.String(), `"FROM_FM"`) {
+		t.Fatalf("piped clilk ask fm failed: err=%v out=%s stderr=%s", err, stdout.String(), stderr.String())
+	}
+
+	// Attach agy -> clilk ask "using attached"
+	out, _, err := runCLI(t, proj, "ctx", "attach", "agent", "agy", "--json")
+	if err != nil || !strings.Contains(out, `"mode": "cli"`) {
+		t.Fatalf("ctx attach agent agy failed: err=%v out=%s", err, out)
+	}
+	out, _, err = runCLI(t, proj, "ask", "using attached", "--no-context", "--json")
+	if err != nil || !strings.Contains(out, `"FROM_AGY"`) {
+		t.Fatalf("clilk ask using attached agy failed: err=%v out=%s", err, out)
+	}
+}

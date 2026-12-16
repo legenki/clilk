@@ -23,6 +23,7 @@ type AskOptions struct {
 	Model     string
 	BaseURL   string
 	APIKeyEnv string
+	Binary    string
 	WithTools bool
 	NoContext bool
 }
@@ -40,8 +41,10 @@ type TokenUsage struct {
 
 type AskResult struct {
 	Provider  string           `json:"provider"`
-	Model     string           `json:"model"`
-	BaseURL   string           `json:"base_url"`
+	Mode      string           `json:"mode,omitempty"`
+	Model     string           `json:"model,omitempty"`
+	Binary    string           `json:"binary,omitempty"`
+	BaseURL   string           `json:"base_url,omitempty"`
 	Answer    string           `json:"answer"`
 	ToolCalls []ToolCallRecord `json:"tool_calls,omitempty"`
 	Usage     *TokenUsage      `json:"usage,omitempty"`
@@ -90,9 +93,14 @@ func Ask(ctx context.Context, projectRoot, prompt string, opts AskOptions) (*Ask
 		Model:     opts.Model,
 		BaseURL:   opts.BaseURL,
 		APIKeyEnv: opts.APIKeyEnv,
+		Binary:    opts.Binary,
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	if settings.Mode == ModeCLI {
+		return askCLI(ctx, projectRoot, settings, prompt, opts)
 	}
 
 	if settings.RequiresKey && settings.APIKey() == "" {
@@ -147,6 +155,7 @@ func Ask(ctx context.Context, projectRoot, prompt string, opts AskOptions) (*Ask
 		if !opts.WithTools || len(msg.ToolCalls) == 0 || round == maxToolRounds {
 			return &AskResult{
 				Provider:  settings.Provider,
+				Mode:      ModeAPI,
 				Model:     settings.Model,
 				BaseURL:   settings.BaseURL,
 				Answer:    strings.TrimSpace(msg.Content),

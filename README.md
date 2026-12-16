@@ -77,20 +77,31 @@ clilk mcp --print-config
 clilk mcp -C /path/to/project
 ```
 
-#### 2. Quick one-shot terminal queries (`clilk ask`)
+#### 2. Quick terminal queries (`clilk ask`) — keyless local CLIs & API providers
 
-Supports OpenAI-compatible providers (`grok`, `local` / Ollama, `openai`). API keys are read strictly from environment variables (`XAI_API_KEY`, `OPENAI_API_KEY`, etc.) and never stored in `.clilk/state.json`:
+Use signed-in/on-device local CLIs **without any API key** (`agy`, `claude`, `fm`), or OpenAI-compatible HTTP APIs (`grok`, `local` / Ollama, `openai`):
 
 ```bash
-# Attach a provider context (optional — or pass --provider directly to ask)
-clilk ctx attach agent grok
-clilk ctx attach agent local --model qwen2.5-coder
+# Direct shorthand — no API key needed for agy, claude, or Apple fm!
+clilk ask agy "проверь консоль и скажи, какие ассеты не загрузились"
+clilk ask claude "разбери ошибки на странице"
+clilk ask fm "кратко опиши статус проекта"
+clilk ask grok "объясни предупреждения doctor"
 
-# Ask with automatic workspace + doctor + live Firefox console snapshot
-clilk ask "проверь консоль и скажи, какие ассеты не загрузились"
+# Interactive session with CLILK context (no prompt needed in a TTY)
+clilk ask agy
+clilk ask claude
+clilk ask fm
 
-# Opt-in read-only tool calling (up to 4 rounds)
-clilk ask "какой профиль активен и есть ли ошибки на странице?" --with-tools
+# Piped stdin works too
+clilk page console --errors | clilk ask fm
+
+# Or attach a default provider once, then omit the provider name
+clilk ctx attach agent agy
+clilk ask "что не так с профилями?"
+
+# Give claude live access to CLILK's 10 MCP tools
+clilk ask claude "перезагрузи вкладку и проверь 404" --with-tools
 
 clilk ctx detach agent
 ```

@@ -26,6 +26,13 @@ type ContextSnapshot struct {
 }
 
 func CollectSnapshot(ctx context.Context, projectRoot string) *ContextSnapshot {
+	return CollectSnapshotWithLimit(ctx, projectRoot, 50)
+}
+
+func CollectSnapshotWithLimit(ctx context.Context, projectRoot string, consoleLimit int) *ContextSnapshot {
+	if consoleLimit <= 0 {
+		consoleLimit = 50
+	}
 	snap := &ContextSnapshot{
 		ProjectRoot: projectRoot,
 	}
@@ -50,7 +57,7 @@ func CollectSnapshot(ctx context.Context, projectRoot string) *ContextSnapshot {
 			bSnap.SelectedTitle = title.Title
 			bSnap.SelectedURL = title.URL
 		}
-		if cons, cerr := client.Console(tctx, browser.ConsoleRequest{Limit: 50}); cerr == nil {
+		if cons, cerr := client.Console(tctx, browser.ConsoleRequest{Limit: consoleLimit}); cerr == nil {
 			bSnap.ConsoleCount = cons.Count
 			bSnap.Console = cons.Entries
 		}
@@ -67,4 +74,12 @@ func (s *ContextSnapshot) RenderJSON() string {
 		return "{}"
 	}
 	return string(b)
+}
+
+func (s *ContextSnapshot) RenderCompact(maxChars int) string {
+	raw := s.RenderJSON()
+	if maxChars > 0 && len(raw) > maxChars {
+		return raw[:maxChars] + "\n... (truncated)"
+	}
+	return raw
 }

@@ -98,9 +98,20 @@ func newCtxListCmd(opts *rootOptions) *cobra.Command {
 			for _, it := range items {
 				detail := it.SelectedURL
 				if detail == "" && it.Meta != nil {
-					if m := it.Meta["model"]; m != "" {
-						detail = fmt.Sprintf("model=%s (%s)", m, it.Meta["base_url"])
-					} else {
+					switch {
+					case it.Meta["mode"] == agent.ModeCLI:
+						bin := it.Meta["binary"]
+						if bin == "" {
+							bin = it.Type
+						}
+						if m := it.Meta["model"]; m != "" {
+							detail = fmt.Sprintf("cli (%s, model=%s)", bin, m)
+						} else {
+							detail = fmt.Sprintf("cli (%s)", bin)
+						}
+					case it.Meta["model"] != "":
+						detail = fmt.Sprintf("model=%s (%s)", it.Meta["model"], it.Meta["base_url"])
+					default:
 						detail = it.Meta["ws_url"]
 					}
 				}
@@ -175,7 +186,15 @@ func newCtxAttachCmd(opts *rootOptions) *cobra.Command {
 					return output.WriteJSON(cmd.OutOrStdout(), res)
 				}
 				out := cmd.OutOrStdout()
-				_, _ = fmt.Fprintf(out, "Attached agent context: %s (model: %s, base_url: %s)\n", res.Provider, res.Model, res.BaseURL)
+				if res.Mode == agent.ModeCLI {
+					if res.Model != "" {
+						_, _ = fmt.Fprintf(out, "Attached agent context: %s (cli: %s, model: %s)\n", res.Provider, res.Binary, res.Model)
+					} else {
+						_, _ = fmt.Fprintf(out, "Attached agent context: %s (cli: %s)\n", res.Provider, res.Binary)
+					}
+				} else {
+					_, _ = fmt.Fprintf(out, "Attached agent context: %s (model: %s, base_url: %s)\n", res.Provider, res.Model, res.BaseURL)
+				}
 				if res.Warning != "" {
 					_, _ = fmt.Fprintf(out, "warn: %s\n", res.Warning)
 				}
