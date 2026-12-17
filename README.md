@@ -16,7 +16,7 @@ clilk page screenshot shot.png
 
 We measured it (see [Benchmarks](#benchmarks)). With a strong model and a bug whose cause is in the code, an agent with plain Bash finds and fixes it **in fewer tool calls** than the same agent with CLILK or Mozilla's `firefox-devtools-mcp`: it reads the source, and browser tools mostly add confirmation steps. CLILK does not make diagnosis faster. What it adds:
 
-- **Verification.** The agent can reload the page it just changed and see that the error is gone, the button is clickable, the canvas shows the right pixels — instead of claiming success from reading code. Among browser tools, CLILK used fewer tokens than `firefox-devtools-mcp` in our pilots.
+- **Verification.** The agent can reload the page it just changed and see that the error is gone, the button is clickable, the canvas shows the right pixels — instead of claiming success from reading code. In our benchmark CLILK needed fewer calls and tokens than `firefox-devtools-mcp` for the same results.
 - **Your browser, not a fresh one.** CLILK attaches to the Firefox you develop in, so state that lives outside the code — a localStorage feature flag, a service worker, a session — is visible to the agent.
 - **Long-running processes.** A backgrounded `npm run dev` dies, its output scrolls away, and nobody knows when the port is ready. `clilk devtap` supervises the process group, keeps a log ring buffer per restart and waits for the port, failing fast if the process crashes.
 - **Firefox.** Most agent browser tooling is Chrome-first. CLILK speaks WebDriver BiDi to Firefox, buffers `console.*`, exceptions and failed requests from the moment you attach, and groups duplicates into one item per problem.
@@ -167,12 +167,28 @@ For API providers `--with-tools` exposes a small tool loop (status, doctor, tabs
 
 `benchmarks/` contains a reproducible 10-task suite (`python3 benchmarks/run_bench.py`, macOS + Firefox). The results that matter most are the safety cases — see [benchmarks/REPORT.md](benchmarks/REPORT.md) for what was measured and against which baseline.
 
-`benchmarks/agent/` runs the same Claude Code agent with Bash only, with Mozilla's `firefox-devtools-mcp`, and with `clilk mcp`:
+`benchmarks/agent/` runs the same Claude Code agent (Sonnet) with Bash only, with Mozilla's `firefox-devtools-mcp`, and with `clilk mcp`.
 
-- **v1, diagnose:** five small seeded bugs; the agent names the root cause. Pilot result: all three conditions diagnose correctly and Bash needs the fewest tool calls, because the whole answer is in 2–9 small files. Browser tools add confirmation steps there, not speed.
-- **v2, fix and verify** (default): six tasks where the agent must edit the project, and the harness then checks the page in Firefox itself — a 113-file storefront where the bug only shows at runtime, a feature flag that lives in the user's browser (localStorage), a canvas sketch that renders wrong without any console error, and three of the v1 bugs. `validate_scenarios.py` proves each check fails on the bug and passes on a reference fix.
+**v2, fix and verify** — 6 tasks × 3 conditions × 5 runs = 90 runs. The agent edits the project; afterwards the harness opens the page in Firefox and runs the scenario's checks itself (the agent's claim is not used). Tasks: a 113-file storefront where one product price is a string, a feature flag that lives in the user's browser, a canvas sketch whose layers draw in the wrong order (no console error), a click swallowed by an invisible overlay, a JSON shape mismatch, a script that runs before the DOM.
 
-See [benchmarks/agent/run.py](benchmarks/agent/run.py); reports land in `benchmarks/agent/REPORT-v2.md` (v2) and `REPORT.md` (v1).
+| | Bash only | + firefox-devtools-mcp | + clilk |
+|---|---:|---:|---:|
+| Fixed, verified in the browser | 30/30 | 30/30 | 30/30 |
+| Median tool calls | 5 | 9.5 | 7 |
+| Median tokens | 77k | 134k | 115k |
+| Median wall time | 11.1 s | 14.4 s | 13.1 s |
+| Total cost of 30 runs | $1.95 | $2.45 | $2.20 |
+
+What this says:
+
+- **Every condition fixed every bug.** For a strong model on bugs whose cause is in the code, a browser is not needed to succeed, and plain Bash is the cheapest way there.
+- **When the agent does need a browser, it improvises one.** In the overlay task the Bash agent launched a headless browser from the shell in 5 of 5 runs and ended up costing more than CLILK (130k vs 113k tokens, 7 vs 6 calls).
+- **CLILK vs `firefox-devtools-mcp`:** fewer calls (7 vs 9.5), about 14% fewer tokens, faster in 5 of 6 tasks. Both reached the same results.
+- Making `page open`/`reload` return load errors cut separate console calls from 0.67 to 0.03 per run.
+
+Limits: one model, 5 runs per cell, small and medium projects; the user's Claude Code plugins were active (same for all conditions). Per-run data: `benchmarks/agent/results-v2/`, report: `REPORT-v2.md`. An earlier diagnose-only suite (v1) showed the same pattern.
+
+`validate_scenarios.py` proves each check fails on the planted bug and passes on a reference fix.
 
 `scripts/live_smoke.py` is an end-to-end check against a real Firefox.
 
