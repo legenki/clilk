@@ -180,3 +180,13 @@ func TestDoctorDetectsAndFixesStaleBrowserContext(t *testing.T) {
 		t.Fatalf("expected stale browser context to be removed from state")
 	}
 }
+
+func TestDoctorWithoutConfigIsHealthy(t *testing.T) {
+	rep, err := Run(t.TempDir(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Healthy || rep.Summary.Error != 0 || rep.Summary.Warn != 0 {
+		t.Fatalf("a project without clilk.yaml should not report problems: %+v", rep)
+	}
+}

@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -53,6 +54,19 @@ func Run(projectRoot string, fix bool) (*Report, error) {
 
 	// 1. Config & variable resolution
 	cfg, err := config.Load(projectRoot)
+	if errors.Is(err, config.ErrConfigNotFound) {
+		// Not a problem: the project simply does not use link profiles. Reporting
+		// it as an error sent agents (and a small model in the fm benchmark)
+		// chasing a missing clilk.yaml instead of the real bug.
+		rep.add(Issue{
+			Check:    "config",
+			Severity: SeverityOK,
+			Path:     config.ConfigFileName,
+			Message:  "no clilk.yaml: this project does not use link profiles, nothing to check",
+		})
+		rep.finalize()
+		return rep, nil
+	}
 	if err != nil {
 		rep.add(Issue{
 			Check:      "config",

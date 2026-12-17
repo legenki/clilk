@@ -201,6 +201,11 @@ def main():
     plan = [("v1", k, v) for k, v in v1.items()] + [("v2", k, v) for k, v in v2.items()]
     if args.scenarios:
         plan = [p for p in plan if p[1] in args.scenarios]
+    rev = run.sh(["git", "-C", str(run.REPO), "rev-parse", "--short", "HEAD"]).stdout.strip()
+    old = {r.get("clilk_rev") for r in recs} - {rev}
+    if old:
+        sys.exit(f"results-fm/ holds results from clilk {sorted(old)}, this is {rev}; "
+                 f"move results-fm/ away to start a clean run")
     done = {(r["scenario"], r["condition"], r["run"]) for r in recs}
     (OUT / "prompts").mkdir(exist_ok=True)
     url = f"http://localhost:{run.HTTP_PORT}/"
@@ -227,7 +232,7 @@ def main():
         for c, i in todo:
             code, answer, err, lat = ask_fm(prompts[c], args.model)
             g = run.grade(answer, sc["grade"])
-            rec = {"scenario": name, "condition": c, "run": i, "budget": args.budget,
+            rec = {"scenario": name, "condition": c, "run": i, "budget": args.budget, "clilk_rev": rev,
                    "prompt_chars": len(prompts[c]), "latency_s": lat, "answer": answer[:2000],
                    "correct": g["correct"] and code == 0, "has_root_cause_line": g["has_root_cause_line"]}
             if code != 0:
