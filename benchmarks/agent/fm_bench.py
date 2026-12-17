@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Does runtime evidence help a small on-device model diagnose a bug?
+
+Apple's on-device Foundation Model (`fm` CLI) has no tool calling and a
+context window of about 4k tokens, so this is a one-shot test: the harness
+collects evidence, puts it in one prompt, and grades the ROOT CAUSE line
+with the same patterns as the Claude benchmark.
+
+Conditions (same symptom, same prompt budget):
+
+  source  project files, truncated to the budget ("the model reads the code")
+  clilk   runtime evidence only: page load errors from Firefox (grouped),
+          dev server errors from devtap (whole traceback), clilk doctor issues
+  both    runtime evidence first, then project files in the remaining budget
+
+Scenarios: the six v1 diagnose tasks plus big-catalog, flag-state and
+canvas-layers from v2. Evidence is collected once per scenario (the page and
+server are deterministic); each prompt is then sent to fm --runs times.
+
+Usage (macOS 26+ with Apple Intelligence, on the Mac with Firefox):
+
+  go build -o bin/clilk ./cmd/clilk
+  python3 benchmarks/agent/fm_bench.py --runs 5
+  python3 benchmarks/agent/fm_bench.py --report
+
+Results: benchmarks/agent/results-fm/ (results.jsonl, prompts/) and REPORT-fm.md.
+"""
+
+import argparse
+import json
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import run  # same helpers and scenarios as the Claude benchmark
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "results-fm"
+REPORT = HERE / "REPORT-fm.md"
+CONDITIONS = ["source", "clilk", "both"]
+V2_EXTRA = ["big-catalog", "flag-state", "canvas-layers"]
+TEXT_EXT = {".html", ".js", ".css", ".py", ".json", ".yaml", ".yml", ".txt", ".md"}
+
+INSTRUCTIONS = ("You are debugging a local web app. Read the symptom and the evidence, then explain the root cause. "
+                "End with exactly one line: ROOT CAUSE: <one sentence>")
+
+
+# --------------------------------------------------------------------------
+# evidence
+
+def source_listing(proj, budget, per_file=1600):
+    """index.html first, then the rest by path; each file capped, the whole thing capped."""
+    files = [p for p in sorted(proj.rglob("*")) if p.is_file() and ".git" not in p.parts
+             and ".clilk" not in p.parts and p.suffix in TEXT_EXT and p.name != "clilk.local.yaml"]
+    files.sort(key=lambda p: (p.name != "index.html", str(p)))
+    out, used = [], 0
+    names = [str(p.relative_to(proj)) for p in files]
+    header = "Project files: " + ", ".join(names[:60]) + (" …" if len(names) > 60 else "") + "\n"
+    out.append(header)
+    used += len(header)
+    for p in files:
+        body = p.read_text(errors="replace")
+        if len(body) > per_file:
+            body = body[:per_file] + "\n… (truncated)"
+        block = f"\n--- {p.relative_to(proj)} ---\n{body}\n"
+        if used + len(block) > budget:
+            break
+        out.append(block)
+        used += len(block)
+    return "".join(out)
+
+
+def runtime_evidence(sc, proj, root, url):
+    """What clilk can tell: page load errors, dev server errors, doctor issues."""
+    run.prepare_user_browser(sc if sc.get("browser_state") else {**sc, "mode": "fix"}, root, url)
+    p = run.clilk(proj, "ctx", "attach", "browser", "--launch", "--port", str(run.BIDI_PORT), timeout=90)
+    if p.returncode != 0:
+        time.sleep(5)
+        run.clilk(proj, "ctx", "attach", "browser", "--port", str(run.BIDI_PORT), check=True)
+    try:
+        opened = json.loads(run.clilk(proj, "page", "open", url, "--here", "--settle-ms", "1000", "--json",
+                                      check=True, timeout=40).stdout)
+    finally:
+        run.clilk(proj, "ctx", "detach", "browser", timeout=30)
+
+    lines = [f"Browser: page load errors ({opened.get('error_count', 0)}):"]
+    for g in opened.get("errors", []):
+        tag = f"{g['kind']}" + (f" {g['status']}" if g.get("status") else "")
+        lines.append(f"- [{tag}] {g['text'][:300]}" + (f" (x{g['count']})" if g.get("count", 1) > 1 else ""))
+        for r in g.get("related", [])[:2]:
+            lines.append(f"    related: {r[:200]}")
+    if not opened.get("errors"):
+        lines.append("- none")
+
+    logs = json.loads(run.clilk(proj, "devtap", "logs", "--json").stdout or "{}").get("entries", [])
+    err_ids = [e["id"] for e in logs if e.get("level") == "error"]
+    lines.append("Dev server: errors in its output:")
+    if err_ids:
+        block = [e["text"] for e in logs if err_ids[0] <= e["id"] <= err_ids[-1]]
+        lines += [f"  {t[:200]}" for t in block[-25:]]
+    else:
+        lines.append("- none")
+
+    doc = json.loads(run.clilk(proj, "doctor", "--json").stdout or "{}")
+    issues = [i for i in doc.get("issues", []) if i.get("severity") in ("warn", "error")]
+    lines.append("Workspace check (clilk doctor):")
+    lines += [f"- [{i['severity']}] {i['path']}: {i['message'][:200]}" for i in issues] or ["- no problems"]
+    return "\n".join(lines)
+
+
+def build_prompt(sc, condition, source, runtime, budget):
+    head = f"Symptom reported by the user: {sc['symptom']}\n\n"
+    if condition == "source":
+        body = source
+    elif condition == "clilk":
+        body = "Runtime evidence:\n" + runtime
+    else:
+        rt = "Runtime evidence:\n" + runtime + "\n\n"
+        body = rt + source[: max(0, budget - len(rt))]
+    return (head + body)[: budget + len(head)]
+
+
+# --------------------------------------------------------------------------
+# fm
+
+def ask_fm(prompt, model=None, timeout=180):
+    cmd = ["fm", "respond", "--no-stream", "-i", INSTRUCTIONS]
+    if model:
+        cmd += ["--model", model]
+    cmd.append(prompt)
+    t0 = time.time()
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    return p.returncode, p.stdout.strip(), p.stderr.strip(), round(time.time() - t0, 1)
+
+
+# --------------------------------------------------------------------------
+# report
+
+def render_report(recs):
+    if not recs:
+        return "# fm benchmark\n\nNo results yet.\n"
+    scen = sorted({r["scenario"] for r in recs})
+    lines = ["# On-device model (Apple `fm`): diagnosis from one prompt", "",
+             f"- Runs: {len(recs)} ({len(scen)} scenarios × {len(CONDITIONS)} conditions)",
+             f"- Prompt budget: {recs[0].get('budget')} characters", f"- Generated: {time.strftime('%Y-%m-%d %H:%M')}", "",
+             "Conditions: **source** = project files only; **clilk** = runtime evidence only (Firefox load errors, "
+             "devtap server errors, clilk doctor); **both** = runtime evidence first, then files.", "",
+             "| Scenario | source | clilk | both |", "|---|---:|---:|---:|"]
+    tot = {c: [0, 0] for c in CONDITIONS}
+    for s in scen:
+        row = [s]
+        for c in CONDITIONS:
+            rs = [r for r in recs if r["scenario"] == s and r["condition"] == c]
+            ok = sum(bool(r.get("correct")) for r in rs)
+            tot[c][0] += ok
+            tot[c][1] += len(rs)
+            row.append(f"{ok}/{len(rs)}" if rs else "–")
+        lines.append("| " + " | ".join(row) + " |")
+    lines.append("| **Total** | " + " | ".join(
+        f"**{tot[c][0]}/{tot[c][1]}**" if tot[c][1] else "–" for c in CONDITIONS) + " |")
+    lines += ["", "| Condition | Median prompt chars | Median latency | Errors from fm |", "|---|---:|---:|---:|"]
+    for c in CONDITIONS:
+        rs = [r for r in recs if r["condition"] == c]
+        if rs:
+            lines.append(f"| {c} | {statistics.median([r['prompt_chars'] for r in rs]):,.0f} | "
+                         f"{statistics.median([r.get('latency_s') or 0 for r in rs]):.1f} s | "
+                         f"{sum(bool(r.get('error')) for r in rs)} |")
+    lines += ["", "Correct = the ROOT CAUSE line (or the whole answer if missing) matches the scenario's patterns. "
+              "Prompts are in `results-fm/prompts/`.", ""]
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--runs", type=int, default=5)
+    ap.add_argument("--budget", type=int, default=7000, help="max characters of evidence per prompt")
+    ap.add_argument("--model", help="fm --model value, if your fm supports several")
+    ap.add_argument("--scenarios", nargs="*")
+    ap.add_argument("--report", action="store_true")
+    args = ap.parse_args()
+
+    OUT.mkdir(exist_ok=True)
+    res_file = OUT / "results.jsonl"
+    recs = [json.loads(l) for l in res_file.read_text().splitlines() if l.strip()] if res_file.exists() else []
+    if args.report:
+        REPORT.write_text(render_report(recs))
+        print(f"Wrote {REPORT}")
+        return
+    if not shutil.which("fm"):
+        sys.exit("fm CLI not found (needs macOS 26+ with Apple Intelligence)")
+    if not Path(run.CLILK).exists():
+        sys.exit(f"{run.CLILK} not found; run: go build -o bin/clilk ./cmd/clilk")
+
+    v1 = {k: v for k, v in run.load_scenarios().items()}
+    run.SCENARIOS = run.SUITES["v2"][0]
+    v2 = {k: v for k, v in run.load_scenarios().items() if k in V2_EXTRA}
+    plan = [("v1", k, v) for k, v in v1.items()] + [("v2", k, v) for k, v in v2.items()]
+    if args.scenarios:
+        plan = [p for p in plan if p[1] in args.scenarios]
+    done = {(r["scenario"], r["condition"], r["run"]) for r in recs}
+    (OUT / "prompts").mkdir(exist_ok=True)
+    url = f"http://localhost:{run.HTTP_PORT}/"
+
+    for suite, name, sc in plan:
+        todo = [(c, i) for c in CONDITIONS for i in range(1, args.runs + 1) if (name, c, i) not in done]
+        if not todo:
+            continue
+        print(f"== {name}: collecting evidence ...", flush=True)
+        run.SCENARIOS = run.SUITES[suite][0]
+        root = Path(tempfile.mkdtemp(prefix="webapp-"))
+        proj = run.prepare_project(name, sc, root)
+        stop = run.start_server("clilk", sc, proj, root)
+        try:
+            source = source_listing(proj, args.budget)
+            runtime = runtime_evidence(sc, proj, root, url)
+        finally:
+            stop()
+            shutil.rmtree(root, ignore_errors=True)
+        prompts = {c: build_prompt(sc, c, source, runtime, args.budget) for c in CONDITIONS}
+        for c, ptxt in prompts.items():
+            (OUT / "prompts" / f"{name}.{c}.txt").write_text(ptxt)
+
+        for c, i in todo:
+            code, answer, err, lat = ask_fm(prompts[c], args.model)
+            g = run.grade(answer, sc["grade"])
+            rec = {"scenario": name, "condition": c, "run": i, "budget": args.budget,
+                   "prompt_chars": len(prompts[c]), "latency_s": lat, "answer": answer[:2000],
+                   "correct": g["correct"] and code == 0, "has_root_cause_line": g["has_root_cause_line"]}
+            if code != 0:
+                rec["error"] = (err or answer)[:500]
+            with open(res_file, "a") as f:
+                f.write(json.dumps(rec) + "\n")
+            print(f"   {c:6} run {i}: {'correct' if rec['correct'] else ('ERROR ' + rec['error'][:80] if rec.get('error') else 'wrong')}"
+                  f"  ({lat}s)", flush=True)
+            recs.append(rec)
+        REPORT.write_text(render_report(recs))
+
+    print(f"\nDone. Report: {REPORT}")
+
+
+if __name__ == "__main__":
+    main()

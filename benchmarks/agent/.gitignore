@@ -2,4 +2,6 @@ results/transcripts/
 results-v2/transcripts/
 results-*/
 !results-v2/
+!results-fm/
 __pycache__/
+*.bak
