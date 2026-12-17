@@ -192,15 +192,15 @@ What this says:
 
 Limits (Claude runs): one model, 5 runs per cell, small and medium projects; the user's Claude Code plugins were active (same for all conditions). Per-run data: `benchmarks/agent/results-v2/`, report: `REPORT-v2.md`. An earlier diagnose-only suite (v1) showed the same pattern.
 
-**Small on-device model (Apple `fm`)** — no tool calling and a ~4k-token context, so the harness hands it one prompt with a 7000-character evidence budget (`fm_bench.py`, 9 scenarios × 3 conditions × 5 runs). We ran it three times while improving what CLILK reports (405 answers):
+**Small on-device model (Apple `fm`)** — no tool calling and a ~4k-token context, so the harness hands it one prompt with a 7000-character evidence budget (`fm_bench.py`, 9 scenarios × 3 conditions × 5 runs). We ran it four times while improving what CLILK reports (540 answers):
 
-| What `fm` sees | Run 1 | Run 2 | Run 3 (current) | Median prompt, run 3 |
+| What `fm` sees | Run 1 | Run 2 | Run 3 | Run 4 (current) |
 |---|---:|---:|---:|---:|
-| Project files only | 5/45 | 5/45 | 6/45 | 1,335 chars |
-| CLILK runtime evidence only (load errors, devtap problems, page state, doctor) | 17/45 | 15/45 | 17/45 | 341 chars |
-| Runtime evidence + project files | 26/45 | 26/45 | 25/45 | 1,832 chars (run 1: 3,237) |
+| Project files only | 5/45 | 5/45 | 6/45 | 4/45 |
+| CLILK runtime evidence only (load errors, devtap problems, page state, page probe, doctor) | 17/45 | 15/45 | 17/45 | 20/45 |
+| Runtime evidence + project files | 26/45 | 26/45 | 25/45 | **29/45** |
 
-For a small model, runtime evidence is what makes the diagnosis possible: the 113-file storefront (0/5 from files — only 17 files fit — vs 5/5 with evidence that names `toFixed`), a dangling symlink (0/5 → 4–5/5 via `doctor`), a missing env var (2–4/5 → 5/5 combined). Folding tracebacks into problems cut the combined prompt by 43% at the same accuracy — but only after keeping the source line under each project frame: without `with open(os.environ["APP_CONFIG"])` the env-var scenario fell from 5/5 to 1/5 (run 2). Nothing helped where there is no error to report: the canvas sketch (0/15 per run) and the click-swallowing overlay. Reporting the localStorage feature flag (run 3) did not get `fm` to connect it to the bug (≤2/5). With 5 runs per cell, differences of one or two are noise. Data: `results-fm-v1/`, `results-fm-v2/`, `results-fm/`.
+For a small model, runtime evidence is what makes the diagnosis possible: the 113-file storefront (0/5 from files — only 17 files fit — vs 5/5 with evidence that names `toFixed`), a dangling symlink (0/5 → 4–5/5 via `doctor`), a missing env var (2–4/5 → 5/5 combined). Folding tracebacks into problems cut the combined prompt by 43% at the same accuracy — but only after keeping the source line under each project frame: without `with open(os.environ["APP_CONFIG"])` the env-var scenario fell from 5/5 to 1/5 (run 2). Where there is no error to report, `page probe` (run 4) closed one gap: the click-swallowing overlay went from 0–1/5 to 5/5, because the probe names the layer that a click at the button's centre hits (two of the five answers still misstate its pointer-events). The canvas sketch stayed at 0/15: "the canvas shows a single colour" restates the symptom, and the model does not get from there to the reversed layer sort. Reporting the localStorage feature flag (run 3) did not get `fm` to connect it to the bug (≤2/5). With 5 runs per cell, differences of one or two are noise. Run changes: 2 folded tracebacks (without source lines), 3 kept the source lines and added page state, 4 added `page probe`. The combined prompt shrank from 3,237 to about 1,900 characters. Data: `results-fm-v1/` … `results-fm-v3/`, `results-fm/`.
 
 `validate_scenarios.py` proves each check fails on the planted bug and passes on a reference fix.
 
