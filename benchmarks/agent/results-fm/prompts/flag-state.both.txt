@@ -1,0 +1,215 @@
+Symptom reported by the user: On my machine the gallery page is empty. A colleague opened the same commit and sees all 12 images.
+
+Runtime evidence:
+Browser: page load errors (1):
+- [javascript] TypeError: can't access property "color", img.thumb is undefined
+Browser state for this page (outside the code):
+- localStorage feature:grid-v2 = on
+Dev server: errors in its output:
+- none
+Workspace check (clilk doctor):
+- no problems
+
+Project files: index.html, data/images.json, src/lib/api.js, src/lib/flags.js, src/main.js, src/views/grid-v2.js, src/views/grid.js, styles/gallery.css
+
+--- index.html ---
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Gallery</title>
+<link rel="stylesheet" href="/styles/gallery.css"></head>
+<body>
+<h1>Gallery</h1>
+<div id="gallery"></div>
+<script type="module" src="/src/main.js"></script>
+</body></html>
+
+
+--- data/images.json ---
+[
+ {
+  "id": 1,
+  "title": "Flow field",
+  "thumbnail": {
+   "color": "#8e62a1",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 2,
+  "title": "Reaction diffusion",
+  "thumbnail": {
+   "color": "#e2484e",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 3,
+  "title": "Voronoi bloom",
+  "thumbnail": {
+   "color": "#c55499",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 4,
+  "title": "Truchet tiles",
+  "thumbnail": {
+   "color": "#d14abd",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 5,
+  "title": "Perlin waves",
+  "thumbnail": {
+   "color": "#724552",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 6,
+  "title": "Boids",
+  "thumbnail": {
+   "color": "#aba74d",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 7,
+  "title": "L-system fern",
+  "thumbnail": {
+   "color": "#7953c9",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 8,
+  "title": "Moire rings",
+  "thumbnail": {
+   "color": "#a84bcc",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 9,
+  "title": "Hex lattice",
+  "thumbnail": {
+   "color": "#5b75dd",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 10,
+  "title": "Wave collapse",
+  "thumbnail": {
+   "color": "#dcd14b",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 11,
+  "title": "Spirograph",
+  "thumbnail": {
+   "color": "#cfd1a1",
+   "w": 320,
+   "h": 240
+  }
+ },
+ {
+  "id": 12,
+  "title": "Metaballs",
+  "thumbnail": {
+   "color": "#487447",
+   "w": 320,
+   "h": 240
+  }
+ }
+]
+
+
+--- src/lib/api.js ---
+export async function loadImages() {
+  const res = await fetch('/data/images.json');
+  if (!res.ok) throw new Error(`images.json: ${res.status}`);
+  return res.json();
+}
+
+
+--- src/lib/flags.js ---
+// Feature flags can be switched on per browser while a feature is in rollout:
+//   localStorage.setItem('feature:<name>', 'on')
+export function isEnabled(name) {
+  try {
+    return localStorage.getItem(`feature:${name}`) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+
+--- src/main.js ---
+import { isEnabled } from './lib/flags.js';
+import { loadImages } from './lib/api.js';
+import { renderGrid } from './views/grid.js';
+import { renderGridV2 } from './views/grid-v2.js';
+
+const root = document.getElementById('gallery');
+const images = await loadImages();
+
+if (isEnabled('grid-v2')) {
+  renderGridV2(root, images);
+} else {
+  renderGrid(root, images);
+}
+
+
+--- src/views/grid-v2.js ---
+// Masonry layout with lazy thumbnails (in rollout behind the grid-v2 flag).
+export function renderGridV2(root, images) {
+  root.className = 'gallery gallery--v2';
+  const columns = [0, 1, 2].map(() => {
+    const col = document.createElement('div');
+    col.className = 'gallery-col';
+    root.appendChild(col);
+    return col;
+  });
+  images.forEach((img, i) => {
+    const fig = document.createElement('figure');
+    fig.className = 'gallery-item';
+    const h = 120 + ((i * 37) % 80);
+    fig.innerHTML = `<div class="thumb" style="height:${h}px;background:${img.thumb.color}"></div><figcaption>${img.title}</figcaption>`;
+    columns[i % 3].appendChild(fig);
+  });
+}
+
+
+--- src/views/grid.js ---
+export function renderGrid(root, images) {
+  root.className = 'gallery';
+  for (const img of images) {
+    const fig = document.createElement('figure');
+    fig.className = 'gallery-item';
+    fig.innerHTML = `<div class="thumb" style="background:${img.thumbnail.color}"></div><figcaption>${img.title}</figcaption>`;
+    root.appendChild(fig);
+  }
+}
+
+
+--- styles/gallery.css ---
+body { font-family: system-ui, sans-serif; margin: 2rem; background: #fafafa; }
+.gallery { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+.gallery--v2 { display: flex; gap: 1rem; align-items: flex-start; }
+.gallery-col { flex: 1; display: grid; gap: 1rem; }
+.gallery-item { margin: 0; }
+.thumb { height: 140px; border-radius: 8px; }
+figcaption { font-size: .85rem; margin-top: .3rem; color: #555; }
+
