@@ -127,13 +127,16 @@ def build_prompt(sc, condition, source, runtime, budget):
 # --------------------------------------------------------------------------
 # fm
 
-def ask_fm(prompt, model=None, timeout=180):
+def ask_fm(prompt, model=None, timeout=90):
     cmd = ["fm", "respond", "--no-stream", "-i", INSTRUCTIONS]
     if model:
         cmd += ["--model", model]
     cmd.append(prompt)
     t0 = time.time()
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return 124, "", f"fm did not answer within {timeout}s", round(time.time() - t0, 1)
     return p.returncode, p.stdout.strip(), p.stderr.strip(), round(time.time() - t0, 1)
 
 
@@ -180,6 +183,7 @@ def main():
     ap.add_argument("--budget", type=int, default=7000, help="max characters of evidence per prompt")
     ap.add_argument("--model", help="fm --model value, if your fm supports several")
     ap.add_argument("--scenarios", nargs="*")
+    ap.add_argument("--timeout", type=int, default=90, help="seconds per fm call")
     ap.add_argument("--report", action="store_true")
     args = ap.parse_args()
 
@@ -230,7 +234,7 @@ def main():
             (OUT / "prompts" / f"{name}.{c}.txt").write_text(ptxt)
 
         for c, i in todo:
-            code, answer, err, lat = ask_fm(prompts[c], args.model)
+            code, answer, err, lat = ask_fm(prompts[c], args.model, args.timeout)
             g = run.grade(answer, sc["grade"])
             rec = {"scenario": name, "condition": c, "run": i, "budget": args.budget, "clilk_rev": rev,
                    "prompt_chars": len(prompts[c]), "latency_s": lat, "answer": answer[:2000],
