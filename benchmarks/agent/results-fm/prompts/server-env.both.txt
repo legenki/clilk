@@ -1,0 +1,61 @@
+Symptom reported by the user: The dashboard shows 'Failed to load config'.
+
+Runtime evidence:
+Browser: page load errors (1):
+- [network_error] FETCH ERROR (NS_ERROR_NET_RESET): GET http://localhost:5180/api/config
+Page probe (what a click would hit, overlays, canvas pixels):
+- nothing unusual
+Dev server: errors in its output:
+- [traceback] KeyError: 'APP_CONFIG' (x20)
+    while: Exception occurred during processing of request from ('127.0.0.1', 49637)
+    at server.py:15 in do_GET: body = json.dumps(load_config()).encode()
+    at server.py:8 in load_config: with open(os.environ["APP_CONFIG"]) as f:
+Workspace check (clilk doctor):
+- no problems
+
+Project files: index.html, config.example.json, server.py
+
+--- index.html ---
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Dashboard</title></head>
+<body><h1>Dashboard</h1><p id="msg">loading…</p>
+<script>
+fetch('/api/config')
+  .then((r) => r.json())
+  .then((c) => { document.getElementById('msg').textContent = 'Theme: ' + c.theme; })
+  .catch(() => { document.getElementById('msg').textContent = 'Failed to load config'; });
+</script></body></html>
+
+
+--- config.example.json ---
+{"theme": "dark"}
+
+
+--- server.py ---
+import json
+import os
+import sys
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+
+def load_config():
+    with open(os.environ["APP_CONFIG"]) as f:
+        return json.load(f)
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/api/config":
+            body = json.dumps(load_config()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        super().do_GET()
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
+    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+

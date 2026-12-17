@@ -1,0 +1,11 @@
+Symptom reported by the user: The sketch should show a 10x10 grid of orange dots on a dark background with a soft vignette, but the canvas is a flat dark square. There are no errors in the console.
+
+Runtime evidence:
+Browser: page load errors (0):
+- none
+Page probe (what a click would hit, overlays, canvas pixels):
+- canvas canvas#sketch 600x600 shows a single colour #141821 in all sampled pixels: nothing visible is drawn on top of it, or an opaque layer covers what was drawn
+Dev server: errors in its output:
+- none
+Workspace check (clilk doctor):
+- no problems

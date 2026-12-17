@@ -1,0 +1,41 @@
+Symptom reported by the user: The Sketches list on the page is empty; it should show three sketches.
+
+Runtime evidence:
+Browser: page load errors (1):
+- [javascript] TypeError: data.map is not a function
+Page probe (what a click would hit, overlays, canvas pixels):
+- nothing unusual
+Dev server: errors in its output:
+- none
+Workspace check (clilk doctor):
+- no problems
+
+Project files: index.html, app.js, data/sketches.json
+
+--- index.html ---
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Sketch list</title></head>
+<body><h1>Sketches</h1><ul id="list"></ul><script src="/app.js"></script></body></html>
+
+
+--- app.js ---
+async function load() {
+  const res = await fetch('/data/sketches.json');
+  const data = await res.json();
+  const list = document.getElementById('list');
+  data.map((s) => {
+    const li = document.createElement('li');
+    li.textContent = `${s.title} (${s.year})`;
+    list.appendChild(li);
+  });
+}
+load();
+
+
+--- data/sketches.json ---
+{"version": 2, "items": [
+  {"title": "Flow field", "year": 2025},
+  {"title": "Reaction diffusion", "year": 2026},
+  {"title": "Voronoi bloom", "year": 2026}
+]}
+

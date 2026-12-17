@@ -1,0 +1,118 @@
+Symptom reported by the user: Clicking the Save button does nothing: no 'Saved' message appears and nothing is stored.
+
+Runtime evidence:
+Browser: page load errors (0):
+- none
+Page probe (what a click would hit, overlays, canvas pixels):
+- input "Flow field" is covered by div#toasts.toast-layer (position fixed, z-index 20, 1280x955, pointer-events auto, empty): a click at its centre lands on that element instead
+- input "42" is covered by div#toasts.toast-layer (position fixed, z-index 20, 1280x955, pointer-events auto, empty): a click at its centre lands on that element instead
+- input "on" is covered by div#toasts.toast-layer (position fixed, z-index 20, 1280x955, pointer-events auto, empty): a click at its centre lands on that element instead
+- button#save.btn.btn-primary "Save" is covered by div#toasts.toast-layer (position fixed, z-index 20, 1280x955, pointer-events auto, empty): a click at its centre lands on that element instead
+Dev server: errors in its output:
+- none
+Workspace check (clilk doctor):
+- no problems
+
+Project files: index.html, js/settings.js, js/toast.js, styles/base.css, styles/components/button.css, styles/components/form.css, styles/components/toast.css, styles/components/tooltip.css, styles/layout.css
+
+--- index.html ---
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Sketch settings</title>
+<link rel="stylesheet" href="/styles/base.css">
+<link rel="stylesheet" href="/styles/layout.css">
+<link rel="stylesheet" href="/styles/components/button.css">
+<link rel="stylesheet" href="/styles/components/form.css">
+<link rel="stylesheet" href="/styles/components/toast.css">
+<link rel="stylesheet" href="/styles/components/tooltip.css">
+</head>
+<body>
+<header class="topbar"><span class="brand">Sketchbook</span></header>
+<main class="page">
+  <h1>Sketch settings</h1>
+  <form id="settings" class="form">
+    <label>Name <input name="name" value="Flow field"></label>
+    <label>Seed <input name="seed" type="number" value="42"></label>
+    <label><input name="loop" type="checkbox" checked> Loop animation</label>
+    <div class="actions"><button type="button" id="save" class="btn btn-primary" data-tooltip="Save changes">Save</button></div>
+    <p id="status" class="status"></p>
+  </form>
+</main>
+<div id="toasts" class="toast-layer" aria-live="polite"></div>
+<script src="/js/toast.js"></script>
+<script src="/js/settings.js"></script>
+</body></html>
+
+
+--- js/settings.js ---
+const form = document.getElementById('settings');
+const status = document.getElementById('status');
+
+document.getElementById('save').addEventListener('click', () => {
+  const data = Object.fromEntries(new FormData(form));
+  localStorage.setItem('sketch-settings', JSON.stringify(data));
+  status.textContent = 'Saved';
+  window.toast('Settings saved');
+});
+
+
+--- js/toast.js ---
+window.toast = function toast(message, kind) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (kind ? ' toast--' + kind : '');
+  el.textContent = message;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+};
+
+
+--- styles/base.css ---
+*, *::before, *::after { box-sizing: border-box; }
+html { font-size: 16px; }
+body { margin: 0; font-family: system-ui, sans-serif; color: #1d1d1f; background: #fafafa; }
+h1 { font-size: 1.6rem; margin: 0 0 1.5rem; }
+a { color: inherit; }
+input { font: inherit; padding: .4rem .5rem; border: 1px solid #ccc; border-radius: 6px; }
+
+
+--- styles/components/button.css ---
+.btn { display: inline-flex; align-items: center; gap: .4rem; padding: .55rem 1.1rem; border: 0; border-radius: 8px; cursor: pointer; font: inherit; }
+.btn-primary { background: #3b5bdb; color: #fff; }
+.btn-primary:hover { background: #364fc7; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+
+--- styles/components/form.css ---
+.form { display: grid; gap: 1rem; }
+.form label { display: grid; gap: .3rem; }
+.form label:has(input[type=checkbox]) { display: flex; align-items: center; gap: .5rem; }
+.actions { display: flex; justify-content: flex-end; }
+.status { min-height: 1.2em; color: #2b8a3e; }
+
+
+--- styles/components/toast.css ---
+/* Toast notifications stack in the bottom-right corner. */
+.toast-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 1.5rem;
+  gap: .5rem;
+}
+.toast { padding: .7rem 1rem; border-radius: 8px; background: #212529; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+.toast--error { background: #c92a2a; }
+
+
+--- styles/components/tooltip.css ---
+[data-tooltip] { position: relative; }
+[data-tooltip]:hover::after { content: attr(data-tooltip); position: absolute; bottom: calc(100% + 6px); right: 0; white-space: nowrap; padding: .25rem .5rem; border-radius: 4px; background: #343a40; color: #fff; font-size: .8rem; pointer-events: none; }
+
+
+--- styles/layout.css ---
+.topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; height: 48px; padding: 0 1.5rem; background: #fff; border-bottom: 1px solid #eee; }
+.brand { font-weight: 600; }
+.page { max-width: 640px; margin: 2rem auto; padding: 0 1.5rem; }
+

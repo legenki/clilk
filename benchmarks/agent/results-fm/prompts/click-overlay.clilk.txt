@@ -1,0 +1,14 @@
+Symptom reported by the user: Clicking the Save button does nothing: no 'Saved' message appears and nothing is stored.
+
+Runtime evidence:
+Browser: page load errors (0):
+- none
+Page probe (what a click would hit, overlays, canvas pixels):
+- input "Flow field" is covered by div#toasts.toast-layer (position fixed, z-index 20, 1280x955, pointer-events auto, empty): a click at its centre lands on that element instead
+- input "42" is covered by div#toasts.toast-layer (position fixed, z-index 20, 1280x955, pointer-events auto, empty): a click at its centre lands on that element instead
+- input "on" is covered by div#toasts.toast-layer (position fixed, z-index 20, 1280x955, pointer-events auto, empty): a click at its centre lands on that element instead
+- button#save.btn.btn-primary "Save" is covered by div#toasts.toast-layer (position fixed, z-index 20, 1280x955, pointer-events auto, empty): a click at its centre lands on that element instead
+Dev server: errors in its output:
+- none
+Workspace check (clilk doctor):
+- no problems
