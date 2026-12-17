@@ -186,7 +186,17 @@ What this says:
 - **CLILK vs `firefox-devtools-mcp`:** fewer calls (7 vs 9.5), about 14% fewer tokens, faster in 5 of 6 tasks. Both reached the same results.
 - Making `page open`/`reload` return load errors cut separate console calls from 0.67 to 0.03 per run.
 
-Limits: one model, 5 runs per cell, small and medium projects; the user's Claude Code plugins were active (same for all conditions). Per-run data: `benchmarks/agent/results-v2/`, report: `REPORT-v2.md`. An earlier diagnose-only suite (v1) showed the same pattern.
+Limits (Claude runs): one model, 5 runs per cell, small and medium projects; the user's Claude Code plugins were active (same for all conditions). Per-run data: `benchmarks/agent/results-v2/`, report: `REPORT-v2.md`. An earlier diagnose-only suite (v1) showed the same pattern.
+
+**Small on-device model (Apple `fm`)** — no tool calling and a ~4k-token context, so the harness hands it one prompt with a 7000-character evidence budget (`fm_bench.py`, 9 scenarios × 3 conditions × 5 runs):
+
+| What `fm` sees | Correct diagnoses | Median prompt | Median latency |
+|---|---:|---:|---:|
+| Project files only | 5/45 (11%) | 1,335 chars | 3.3 s |
+| CLILK runtime evidence only (load errors, devtap traceback, doctor) | 17/45 (38%) | 341 chars | 1.4 s |
+| Runtime evidence + project files | 26/45 (58%) | 3,237 chars | 2.7 s |
+
+For a small model the picture flips: runtime evidence is what makes the diagnosis possible — e.g. the 113-file storefront (0/5 from files, 5/5 with evidence: only 17 files fit the window, the load error names `toFixed`), a dangling symlink (0/5 → 5/5 via `doctor`), a missing env var (2/5 → 5/5 via the devtap traceback). It did not help where there is no error to report: the canvas sketch (0/15), the click-swallowing overlay (1/15), and the localStorage flag (1/15), which CLILK's evidence does not surface yet. Report: `REPORT-fm.md`.
 
 `validate_scenarios.py` proves each check fails on the planted bug and passes on a reference fix.
 
