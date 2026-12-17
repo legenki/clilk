@@ -183,7 +183,7 @@ def main():
     ap.add_argument("--budget", type=int, default=7000, help="max characters of evidence per prompt")
     ap.add_argument("--model", help="fm --model value, if your fm supports several")
     ap.add_argument("--scenarios", nargs="*")
-    ap.add_argument("--timeout", type=int, default=90, help="seconds per fm call")
+    ap.add_argument("--timeout", type=int, default=40, help="seconds per fm call (answers take 1-7 s; fm sometimes hangs)")
     ap.add_argument("--report", action="store_true")
     args = ap.parse_args()
 
@@ -235,10 +235,16 @@ def main():
 
         for c, i in todo:
             code, answer, err, lat = ask_fm(prompts[c], args.model, args.timeout)
+            retried = False
+            if code == 124:  # fm hangs now and then on prompts it answered seconds earlier
+                print(f"   {c:6} run {i}: fm hung, retrying once", flush=True)
+                code, answer, err, lat = ask_fm(prompts[c], args.model, args.timeout)
+                retried = True
             g = run.grade(answer, sc["grade"])
             rec = {"scenario": name, "condition": c, "run": i, "budget": args.budget, "clilk_rev": rev,
                    "prompt_chars": len(prompts[c]), "latency_s": lat, "answer": answer[:2000],
-                   "correct": g["correct"] and code == 0, "has_root_cause_line": g["has_root_cause_line"]}
+                   "correct": g["correct"] and code == 0, "has_root_cause_line": g["has_root_cause_line"],
+                   "retried": retried}
             if code != 0:
                 rec["error"] = (err or answer)[:500]
             with open(res_file, "a") as f:
