@@ -190,3 +190,38 @@ func TestDoctorWithoutConfigIsHealthy(t *testing.T) {
 		t.Fatalf("a project without clilk.yaml should not report problems: %+v", rep)
 	}
 }
+
+func TestDoctorWithoutConfigDetectsAndFixesStaleContext(t *testing.T) {
+	proj := t.TempDir()
+	st := state.NewEmpty()
+	st.Contexts["browser"] = state.AttachedContext{
+		Name:       "browser",
+		Type:       "firefox-bidi",
+		AttachedAt: time.Now().UTC(),
+		PID:        999999,
+		Socket:     "/tmp/clilk-nonexistent-stale-noconfig.sock",
+	}
+	if err := state.Save(proj, st); err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := Run(proj, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasCheck(rep, "contexts", SeverityWarn) {
+		t.Fatalf("expected stale contexts warn even without clilk.yaml, got %+v", rep.Issues)
+	}
+
+	fixed, err := Run(proj, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fixed.Summary.Fixed < 1 {
+		t.Fatalf("expected stale context to be fixed without clilk.yaml, got %+v", fixed.Summary)
+	}
+	reloaded, _ := state.Load(proj)
+	if _, exists := reloaded.Contexts["browser"]; exists {
+		t.Fatalf("expected stale browser context to be removed from state")
+	}
+}

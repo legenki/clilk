@@ -145,6 +145,18 @@ func toolDefinitions() []ToolDefinition {
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
+			Name:        "linked_page_viewport",
+			Description: "Resize the selected Firefox tab's viewport (e.g. width=900, height=800) or reset it to the window size with reset=true. Only on tabs allowed by eval_allow.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"width":  map[string]any{"type": "integer", "description": "Viewport width in CSS pixels (must be > 0 unless reset=true)"},
+					"height": map[string]any{"type": "integer", "description": "Viewport height in CSS pixels (must be > 0 unless reset=true)"},
+					"reset":  map[string]any{"type": "boolean", "description": "Reset viewport to the browser window size"},
+				},
+			},
+		},
+		{
 			Name:        "linked_page_screenshot",
 			Description: "Capture a PNG screenshot of the selected Firefox tab and return it as an image content block (optionally saving to a file). Refused on tabs outside contexts.browser.eval_allow.",
 			InputSchema: map[string]any{
@@ -231,6 +243,8 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		return s.toolPageReload(ctx, rawArgs)
 	case "linked_page_probe":
 		return s.toolPageProbe(ctx)
+	case "linked_page_viewport":
+		return s.toolPageViewport(ctx, rawArgs)
 	case "linked_page_screenshot":
 		return s.toolPageScreenshot(ctx, rawArgs)
 	case "linked_page_diff":
@@ -488,6 +502,35 @@ func (s *Server) toolPageReload(ctx context.Context, rawArgs json.RawMessage) To
 		return errorToolResult(err)
 	}
 	return jsonTextResult(res, false)
+}
+
+func (s *Server) toolPageViewport(ctx context.Context, rawArgs json.RawMessage) ToolResult {
+	var args struct {
+		Width  int  `json:"width"`
+		Height int  `json:"height"`
+		Reset  bool `json:"reset"`
+	}
+	if len(rawArgs) > 0 {
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return errorToolResult(fmt.Errorf("invalid arguments: %w", err))
+		}
+	}
+	w, h := args.Width, args.Height
+	if args.Reset {
+		w, h = 0, 0
+	} else if w <= 0 || h <= 0 {
+		return errorToolResult(fmt.Errorf("width and height must both be > 0 (or set reset=true)"))
+	}
+	client, _, err := browser.ConnectedClient(s.projectRoot)
+	if err != nil {
+		return errorToolResult(err)
+	}
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := client.Viewport(tctx, browser.ViewportRequest{Width: w, Height: h}); err != nil {
+		return errorToolResult(err)
+	}
+	return jsonTextResult(map[string]any{"ok": true, "width": w, "height": h, "reset": w == 0}, false)
 }
 
 func (s *Server) toolPageScreenshot(ctx context.Context, rawArgs json.RawMessage) ToolResult {

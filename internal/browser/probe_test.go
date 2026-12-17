@@ -44,4 +44,10 @@ func TestProbeFindings(t *testing.T) {
 	if len(f.problems()) != 0 {
 		t.Fatalf("fixed page has no problems, got %q", f.problems())
 	}
+
+	// Uniform canvas with empty colors must not panic
+	emptyUniform := `{"viewport":"0x0","interactive_checked":0,"canvases":[{"element":"canvas#c","size":"10x10","readable":true,"uniform":true,"colors":[]}]}`
+	if _, err := parseProbe(emptyUniform); err != nil {
+		t.Fatalf("empty uniform colors should not fail/panic: %v", err)
+	}
 }

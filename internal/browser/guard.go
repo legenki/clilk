@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"strings"
 )
 
@@ -37,7 +38,16 @@ var DefaultEvalAllow = []string{
 //	"localhost:5173" exact host and port
 //	"*.test"       any subdomain of test (not "test" itself)
 func URLAllowed(rawURL string, patterns []string) bool {
-	if len(patterns) == 0 {
+	return URLAllowedInRoot(rawURL, "", patterns)
+}
+
+// URLAllowedInRoot is like URLAllowed, except that when using DefaultEvalAllow
+// (patterns is empty) and projectRoot is non-empty, file: URLs are restricted
+// to files inside projectRoot. An explicit "file:" or "*" in patterns allows
+// any file: URL.
+func URLAllowedInRoot(rawURL, projectRoot string, patterns []string) bool {
+	usingDefaults := len(patterns) == 0
+	if usingDefaults {
 		patterns = DefaultEvalAllow
 	}
 	u, err := url.Parse(rawURL)
@@ -59,6 +69,9 @@ func URLAllowed(rawURL string, patterns []string) bool {
 			return true
 		case strings.HasSuffix(p, ":") && !strings.Contains(strings.TrimSuffix(p, ":"), ":"):
 			if scheme == strings.TrimSuffix(p, ":") {
+				if scheme == "file" && usingDefaults && projectRoot != "" {
+					return fileURLInsideRoot(u.Path, projectRoot)
+				}
 				return true
 			}
 			continue
@@ -81,6 +94,46 @@ func URLAllowed(rawURL string, patterns []string) bool {
 		}
 	}
 	return false
+}
+
+func resolvePathWithAncestors(p string) string {
+	cur := filepath.Clean(p)
+	var tail []string
+	for {
+		if r, err := filepath.EvalSymlinks(cur); err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				r = filepath.Join(r, tail[i])
+			}
+			return r
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return p
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+	}
+}
+
+func fileURLInsideRoot(filePath, projectRoot string) bool {
+	if filePath == "" || projectRoot == "" {
+		return false
+	}
+	rootAbs, err := filepath.Abs(projectRoot)
+	if err != nil {
+		return false
+	}
+	rootAbs = resolvePathWithAncestors(rootAbs)
+	targetAbs, err := filepath.Abs(filePath)
+	if err != nil {
+		return false
+	}
+	targetAbs = resolvePathWithAncestors(targetAbs)
+	rel, err := filepath.Rel(rootAbs, targetAbs)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func splitPatternHostPort(p string) (string, string) {

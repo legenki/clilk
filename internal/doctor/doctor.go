@@ -57,13 +57,19 @@ func Run(projectRoot string, fix bool) (*Report, error) {
 	if errors.Is(err, config.ErrConfigNotFound) {
 		// Not a problem: the project simply does not use link profiles. Reporting
 		// it as an error sent agents (and a small model in the fm benchmark)
-		// chasing a missing clilk.yaml instead of the real bug.
+		// chasing a missing clilk.yaml instead of the real bug. Still check any
+		// attached contexts (browser/devtap) so stale sockets are reported/fixed.
 		rep.add(Issue{
 			Check:    "config",
 			Severity: SeverityOK,
 			Path:     config.ConfigFileName,
-			Message:  "no clilk.yaml: this project does not use link profiles, nothing to check",
+			Message:  "no clilk.yaml: this project does not use link profiles",
 		})
+		if st, serr := state.Load(projectRoot); serr == nil {
+			if cerr := checkAttachedContexts(projectRoot, st, fix, rep); cerr != nil {
+				return nil, cerr
+			}
+		}
 		rep.finalize()
 		return rep, nil
 	}
@@ -441,54 +447,8 @@ func Run(projectRoot string, fix bool) (*Report, error) {
 	}
 
 	// 5. Attached contexts health check
-	if len(st.Contexts) > 0 {
-		ctxNames := make([]string, 0, len(st.Contexts))
-		for k := range st.Contexts {
-			ctxNames = append(ctxNames, k)
-		}
-		sort.Strings(ctxNames)
-		ctxStateDirty := false
-		for _, cname := range ctxNames {
-			c := st.Contexts[cname]
-			if c.Socket == "" {
-				continue
-			}
-			client := browser.NewBridgeClient(c.Socket)
-			hctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
-			h, herr := client.Health(hctx)
-			cancel()
-			if herr == nil && h.OK {
-				rep.add(Issue{
-					Check:    "contexts",
-					Severity: SeverityOK,
-					Path:     cname,
-					Message:  fmt.Sprintf("context %q (%s) is alive (pid %d)", cname, c.Type, h.PID),
-				})
-				continue
-			}
-			iss := Issue{
-				Check:      "contexts",
-				Severity:   SeverityWarn,
-				Path:       cname,
-				Message:    fmt.Sprintf("attached context %q bridge is not responding (stale socket %s)", cname, c.Socket),
-				Fixable:    true,
-				Suggestion: fmt.Sprintf("Run 'clilk doctor --fix' or 'clilk ctx detach %s' to clean up stale state", cname),
-			}
-			if fix {
-				_ = os.Remove(c.Socket)
-				delete(st.Contexts, cname)
-				ctxStateDirty = true
-				iss.Fixed = true
-				iss.Severity = SeverityOK
-				iss.Message = fmt.Sprintf("cleaned stale context %q", cname)
-			}
-			rep.add(iss)
-		}
-		if ctxStateDirty {
-			if err := state.Save(projectRoot, st); err != nil {
-				return nil, fmt.Errorf("save cleaned contexts state: %w", err)
-			}
-		}
+	if err := checkAttachedContexts(projectRoot, st, fix, rep); err != nil {
+		return nil, err
 	}
 
 	// 6. Vite server.fs.allow & Docker symlink escape checks
@@ -645,4 +605,58 @@ func isOutsideRoot(projectRoot, target string) bool {
 		return true
 	}
 	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func checkAttachedContexts(projectRoot string, st *state.State, fix bool, rep *Report) error {
+	if st == nil || len(st.Contexts) == 0 {
+		return nil
+	}
+	ctxNames := make([]string, 0, len(st.Contexts))
+	for k := range st.Contexts {
+		ctxNames = append(ctxNames, k)
+	}
+	sort.Strings(ctxNames)
+	ctxStateDirty := false
+	for _, cname := range ctxNames {
+		c := st.Contexts[cname]
+		if c.Socket == "" {
+			continue
+		}
+		client := browser.NewBridgeClient(c.Socket)
+		hctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+		h, herr := client.Health(hctx)
+		cancel()
+		if herr == nil && h.OK {
+			rep.add(Issue{
+				Check:    "contexts",
+				Severity: SeverityOK,
+				Path:     cname,
+				Message:  fmt.Sprintf("context %q (%s) is alive (pid %d)", cname, c.Type, h.PID),
+			})
+			continue
+		}
+		iss := Issue{
+			Check:      "contexts",
+			Severity:   SeverityWarn,
+			Path:       cname,
+			Message:    fmt.Sprintf("attached context %q bridge is not responding (stale socket %s)", cname, c.Socket),
+			Fixable:    true,
+			Suggestion: fmt.Sprintf("Run 'clilk doctor --fix' or 'clilk ctx detach %s' to clean up stale state", cname),
+		}
+		if fix {
+			_ = os.Remove(c.Socket)
+			delete(st.Contexts, cname)
+			ctxStateDirty = true
+			iss.Fixed = true
+			iss.Severity = SeverityOK
+			iss.Message = fmt.Sprintf("cleaned stale context %q", cname)
+		}
+		rep.add(iss)
+	}
+	if ctxStateDirty {
+		if err := state.Save(projectRoot, st); err != nil {
+			return fmt.Errorf("save cleaned contexts state: %w", err)
+		}
+	}
+	return nil
 }

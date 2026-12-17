@@ -175,6 +175,17 @@ func (c *BridgeClient) Probe(ctx context.Context, req ProbeRequest) (*ProbeResul
 	return &res, nil
 }
 
+func (c *BridgeClient) State(ctx context.Context) (*PageState, error) {
+	var res PageState
+	if err := c.do(ctx, http.MethodGet, "/state", nil, &res); err != nil {
+		return nil, err
+	}
+	if res.empty() {
+		return nil, nil
+	}
+	return &res, nil
+}
+
 func (c *BridgeClient) Open(ctx context.Context, req OpenRequest) (*OpenResponse, error) {
 	var res OpenResponse
 	if err := c.do(ctx, http.MethodPost, "/open", req, &res); err != nil {

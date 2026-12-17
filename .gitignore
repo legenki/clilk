@@ -3,3 +3,5 @@
 .DS_Store
 .clilk/
 clilk.local.yaml
+__pycache__/
+*.pyc

@@ -288,6 +288,7 @@ func (s *BridgeServer) routes() http.Handler {
 	mux.HandleFunc("/reload", s.handleReload)
 	mux.HandleFunc("/open", s.handleOpen)
 	mux.HandleFunc("/probe", s.handleProbe)
+	mux.HandleFunc("/state", s.handleState)
 	mux.HandleFunc("/viewport", s.handleViewport)
 	mux.HandleFunc("/screenshot", s.handleScreenshot)
 	mux.HandleFunc("/title", s.handleTitle)
@@ -417,6 +418,10 @@ func (s *BridgeServer) handleConsole(w http.ResponseWriter, r *http.Request) {
 		writeBridgeError(w, http.StatusNotFound, err)
 		return
 	}
+	if err := s.guard(r.Context(), ctxID); err != nil {
+		writeBridgeError(w, http.StatusForbidden, err)
+		return
+	}
 	entries := s.buf.Query(ctxID, ConsoleQueryOptions{
 		ErrorsOnly:  req.ErrorsOnly,
 		NetworkOnly: req.NetworkOnly,
@@ -445,11 +450,19 @@ func (s *BridgeServer) handleReload(w http.ResponseWriter, r *http.Request) {
 		writeBridgeError(w, http.StatusNotFound, err)
 		return
 	}
+	if err := s.guard(r.Context(), ctxID); err != nil {
+		writeBridgeError(w, http.StatusForbidden, err)
+		return
+	}
 	if req.ClearConsole {
 		s.buf.Clear(ctxID)
 	}
 	mark := s.buf.LastID()
-	res, err := s.bidi.Reload(r.Context(), ctxID, req.IgnoreCache, req.Wait)
+	// When the session already bypasses cache globally (default), don't toggle
+	// per-tab cache behavior — Reload's defer would otherwise restore "default"
+	// and silently re-enable caching for this tab.
+	ignoreCache := req.IgnoreCache && s.cfg.Cache == "default"
+	res, err := s.bidi.Reload(r.Context(), ctxID, ignoreCache, req.Wait)
 	if err != nil {
 		writeBridgeError(w, http.StatusBadGateway, explainBiDiError(err))
 		return
@@ -470,7 +483,7 @@ func (s *BridgeServer) handleOpen(w http.ResponseWriter, r *http.Request) {
 		writeBridgeError(w, http.StatusBadRequest, errors.New("invalid request: url is required"))
 		return
 	}
-	if !URLAllowed(req.URL, s.cfg.EvalAllow) {
+	if !URLAllowedInRoot(req.URL, s.cfg.ProjectRoot, s.cfg.EvalAllow) {
 		writeBridgeError(w, http.StatusForbidden, &ErrNotAllowed{URL: req.URL, Patterns: s.cfg.EvalAllow})
 		return
 	}
@@ -550,9 +563,17 @@ func (s *BridgeServer) handleViewport(w http.ResponseWriter, r *http.Request) {
 		writeBridgeError(w, http.StatusBadRequest, errors.New("invalid request"))
 		return
 	}
+	if !((req.Width == 0 && req.Height == 0) || (req.Width > 0 && req.Height > 0)) {
+		writeBridgeError(w, http.StatusBadRequest, errors.New("width and height must both be positive, or both 0 to reset"))
+		return
+	}
 	ctxID, err := s.resolveContext(r.Context(), req.Context)
 	if err != nil {
 		writeBridgeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err := s.guard(r.Context(), ctxID); err != nil {
+		writeBridgeError(w, http.StatusForbidden, err)
 		return
 	}
 	if err := s.bidi.SetViewport(r.Context(), ctxID, req.Width, req.Height); err != nil {
@@ -560,6 +581,24 @@ func (s *BridgeServer) handleViewport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeBridgeJSON(w, http.StatusOK, map[string]any{"context": ctxID, "width": req.Width, "height": req.Height})
+}
+
+func (s *BridgeServer) handleState(w http.ResponseWriter, r *http.Request) {
+	ctxID, err := s.resolveContext(r.Context(), r.URL.Query().Get("context"))
+	if err != nil {
+		writeBridgeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err := s.guard(r.Context(), ctxID); err != nil {
+		writeBridgeError(w, http.StatusForbidden, err)
+		return
+	}
+	st := s.pageState(r.Context(), ctxID)
+	if st == nil {
+		writeBridgeJSON(w, http.StatusOK, PageState{})
+		return
+	}
+	writeBridgeJSON(w, http.StatusOK, st)
 }
 
 type ProbeRequest struct {
@@ -734,7 +773,7 @@ func (s *BridgeServer) guard(ctx context.Context, contextID string) error {
 	}
 	for _, c := range tree {
 		if c.Context == contextID {
-			if URLAllowed(c.URL, s.cfg.EvalAllow) {
+			if URLAllowedInRoot(c.URL, s.cfg.ProjectRoot, s.cfg.EvalAllow) {
 				return nil
 			}
 			return &ErrNotAllowed{URL: c.URL, Patterns: s.cfg.EvalAllow}

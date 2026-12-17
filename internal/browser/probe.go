@@ -98,33 +98,38 @@ const probeJS = `(() => {
   }
 
   const overlays = [];
-  for (const el of document.body ? document.body.querySelectorAll('*') : []) {
-    const cs = getComputedStyle(el);
-    if ((cs.position !== 'fixed' && cs.position !== 'absolute') || cs.display === 'none' || cs.visibility === 'hidden') continue;
-    const r = el.getBoundingClientRect();
-    const area = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
-    if (area / (vw * vh) < 0.5) continue;
-    if (overlays.length < 5) overlays.push({ element: desc(el), cover_percent: Math.round(100 * area / (vw * vh)), ...styleOf(el) });
+  if (vw > 0 && vh > 0) {
+    for (const el of document.body ? document.body.querySelectorAll('*') : []) {
+      const cs = getComputedStyle(el);
+      if ((cs.position !== 'fixed' && cs.position !== 'absolute') || cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect();
+      const area = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
+      if (area / (vw * vh) < 0.5) continue;
+      if (overlays.length < 5) overlays.push({ element: desc(el), cover_percent: Math.round(100 * area / (vw * vh)), ...styleOf(el) });
+    }
   }
 
   const canvases = [];
   for (const c of [...document.querySelectorAll('canvas')].slice(0, 4)) {
     const info = { element: desc(c), size: c.width + 'x' + c.height, readable: false };
+    if (c.width < 1 || c.height < 1) { info.note = 'canvas has zero size'; canvases.push(info); continue; }
     let ctx = null;
     try { ctx = c.getContext('2d'); } catch (e) {}
     if (!ctx) { info.note = 'not a 2D canvas (WebGL or other): pixels not sampled'; canvases.push(info); continue; }
     try {
+      const px = ctx.getImageData(0, 0, c.width, c.height).data;
       const counts = new Map(), N = 32;
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
         const x = Math.min(c.width - 1, Math.floor((i + 0.5) * c.width / N));
         const y = Math.min(c.height - 1, Math.floor((j + 0.5) * c.height / N));
-        const [r, g, b, a] = ctx.getImageData(x, y, 1, 1).data;
+        const off = (y * c.width + x) * 4;
+        const r = px[off], g = px[off + 1], b = px[off + 2], a = px[off + 3];
         const key = (r >> 4) + ',' + (g >> 4) + ',' + (b >> 4) + ',' + (a >> 6);
         const hex = a < 8 ? 'transparent' : '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
         const e = counts.get(key) || { hex, n: 0 };
         e.n++; counts.set(key, e);
       }
-      // group shades: buckets of 4 bits per channel, then merge buckets by hue family
+      // group shades into 4-bit-per-channel buckets
       const all = [...counts.values()].sort((a, b) => b.n - a.n);
       const top = all.slice(0, 6).filter((e) => e.n / (N * N) >= 0.01);
       info.readable = true;
@@ -184,7 +189,7 @@ func (p *ProbeResult) findings() []string {
 		switch {
 		case !c.Readable:
 			out = append(out, fmt.Sprintf("canvas %s %s: %s", c.Element, c.Size, c.Note))
-		case c.Uniform:
+		case c.Uniform && len(c.Colors) > 0:
 			out = append(out, fmt.Sprintf("canvas %s %s shows a single colour %s in all sampled pixels: nothing visible is drawn on top of it, or an opaque layer covers what was drawn",
 				c.Element, c.Size, c.Colors[0].Hex))
 		default:

@@ -16,6 +16,8 @@ type BrowserSnapshot struct {
 	SelectedTitle string                 `json:"selected_title,omitempty"`
 	ConsoleCount  int                    `json:"console_count"`
 	Console       []browser.ConsoleGroup `json:"console,omitempty"`
+	State         *browser.PageState     `json:"state,omitempty"`
+	ProbeFindings []string               `json:"probe_findings,omitempty"`
 }
 
 type ProcSnapshot struct {
@@ -64,7 +66,7 @@ func CollectSnapshotWithLimit(ctx context.Context, projectRoot string, consoleLi
 
 	if client, _, err := browser.ConnectedClient(projectRoot); err == nil {
 		bSnap := &BrowserSnapshot{}
-		tctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		tctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		if title, terr := client.Title(tctx); terr == nil {
 			bSnap.SelectedTitle = title.Title
 			bSnap.SelectedURL = title.URL
@@ -72,6 +74,12 @@ func CollectSnapshotWithLimit(ctx context.Context, projectRoot string, consoleLi
 		if cons, cerr := client.Console(tctx, browser.ConsoleRequest{Limit: consoleLimit}); cerr == nil {
 			bSnap.ConsoleCount = cons.Count
 			bSnap.Console = cons.Groups
+		}
+		if st, serr := client.State(tctx); serr == nil && st != nil {
+			bSnap.State = st
+		}
+		if probe, perr := client.Probe(tctx, browser.ProbeRequest{}); perr == nil && len(probe.Findings) > 0 {
+			bSnap.ProbeFindings = probe.Findings
 		}
 		cancel()
 		snap.Browser = bSnap

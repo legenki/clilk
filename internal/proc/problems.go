@@ -29,12 +29,15 @@ type LogProblem struct {
 var (
 	pyFrame   = regexp.MustCompile(`^\s*File "([^"]+)", line (\d+), in (.+)$`)
 	nodeFrame = regexp.MustCompile(`^\s+at (?:(.+?) \()?(.+?):(\d+)(?::\d+)?\)?$`)
-	digits    = regexp.MustCompile(`\d+`)
+	digits    = regexp.MustCompile(`\b\d{4,}\b`)
 )
 
 func libraryPath(p string) bool {
+	if strings.HasPrefix(p, "internal/") {
+		return true
+	}
 	for _, s := range []string{"/lib/python", "site-packages", "dist-packages", "<frozen", "Python.framework",
-		"node_modules", "node:internal", "internal/", "<anonymous>"} {
+		"node_modules", "node:internal", "<anonymous>"} {
 		if strings.Contains(p, s) {
 			return true
 		}

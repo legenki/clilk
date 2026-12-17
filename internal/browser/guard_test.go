@@ -1,6 +1,9 @@
 package browser
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestURLAllowedDefaults(t *testing.T) {
 	cases := map[string]bool{
@@ -58,5 +61,21 @@ func TestLaunchArgsUseDedicatedProfile(t *testing.T) {
 	}
 	if got := launchArgs(9222, resolveProfile(ProfileDefault)); len(got) != 1 {
 		t.Fatalf("'default' profile should only pass the port, got %v", got)
+	}
+}
+
+func TestURLAllowedInRootScopesDefaultFileURLs(t *testing.T) {
+	root := t.TempDir()
+	inside := "file://" + filepath.Join(root, "sketch", "index.html")
+	outside := "file:///etc/passwd"
+
+	if !URLAllowedInRoot(inside, root, nil) {
+		t.Errorf("expected file URL inside projectRoot to be allowed: %s", inside)
+	}
+	if URLAllowedInRoot(outside, root, nil) {
+		t.Errorf("expected file URL outside projectRoot to be denied under default allowlist: %s", outside)
+	}
+	if !URLAllowedInRoot(outside, root, []string{"file:"}) {
+		t.Errorf("expected explicit 'file:' pattern to allow any file URL: %s", outside)
 	}
 }

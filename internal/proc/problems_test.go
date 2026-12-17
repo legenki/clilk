@@ -81,3 +81,21 @@ Error: listen EADDRINUSE: address already in use :::5173`
 		t.Fatalf("repeated line should fold: %+v", ps[1])
 	}
 }
+
+func TestExtractProblemsKeepsProjectInternalPathAndHTTPStatus(t *testing.T) {
+	log := `TypeError: token expired
+    at verify (/app/src/internal/auth.js:12:5)
+    at Module._load (internal/modules/cjs/loader.js:800:12)
+Error: HTTP 404 Not Found
+Error: HTTP 500 Internal Server Error`
+	ps := ExtractProblems(lines(ClassifyLogLevel, log))
+	if len(ps) != 3 {
+		t.Fatalf("expected 3 distinct problems (stack + 404 + 500), got %d: %+v", len(ps), ps)
+	}
+	if ps[0].Kind != "stack" || len(ps[0].Frames) != 1 || ps[0].Frames[0] != "/app/src/internal/auth.js:12 in verify" || ps[0].OmittedFrames != 1 {
+		t.Fatalf("expected /app/src/internal/auth.js kept and internal/modules omitted, got %+v", ps[0])
+	}
+	if ps[1].Text != "Error: HTTP 404 Not Found" || ps[2].Text != "Error: HTTP 500 Internal Server Error" {
+		t.Fatalf("HTTP 404 and 500 should stay distinct, got %+v and %+v", ps[1], ps[2])
+	}
+}

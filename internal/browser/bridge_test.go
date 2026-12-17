@@ -82,6 +82,15 @@ func TestBridgeServerAndClientRoundtrip(t *testing.T) {
 	if _, _, err := client.Screenshot(ctx, ""); err == nil {
 		t.Fatalf("expected screenshot of example.com to be refused by eval_allow guard")
 	}
+	if _, err := client.Reload(ctx, ReloadRequest{}); err == nil {
+		t.Fatalf("expected reload of example.com to be refused by eval_allow guard")
+	}
+	if _, err := client.Console(ctx, ConsoleRequest{}); err == nil {
+		t.Fatalf("expected console on example.com to be refused by eval_allow guard")
+	}
+	if err := client.Viewport(ctx, ViewportRequest{Width: 900, Height: 800}); err == nil {
+		t.Fatalf("expected viewport on example.com to be refused by eval_allow guard")
+	}
 	if _, err := client.Use(ctx, UseRequest{Match: "localhost:5173"}); err != nil {
 		t.Fatalf("Use match: %v", err)
 	}
@@ -174,10 +183,10 @@ func TestBridgeServerAndClientRoundtrip(t *testing.T) {
 	mock.mu.Lock()
 	cacheCalls := strings.Join(mock.cacheCalls, ",")
 	mock.mu.Unlock()
-	// session start disables cache globally; --ignore-cache bypasses per tab
-	// around the reload and restores it, since Firefox rejects ignoreCache
-	if cacheCalls != "bypass:0,bypass:1,default:1" {
-		t.Fatalf("unexpected network.setCacheBehavior calls: %s", cacheCalls)
+	// Session start already disabled cache globally ("bypass:0"); --ignore-cache
+	// must NOT toggle per-tab cache back to "default" afterwards.
+	if cacheCalls != "bypass:0" {
+		t.Fatalf("unexpected network.setCacheBehavior calls under default bypass session: %s", cacheCalls)
 	}
 
 	// Screenshot
@@ -196,4 +205,45 @@ func TestBridgeServerAndClientRoundtrip(t *testing.T) {
 	if !mock.ended || mock.closedBrw {
 		t.Fatalf("expected session.end=true and browser.close=false, got ended=%v closed=%v", mock.ended, mock.closedBrw)
 	}
+}
+
+func TestReloadIgnoreCacheWhenSessionCacheDefault(t *testing.T) {
+	mock := newMockBiDiServer(t)
+	proj := t.TempDir()
+	sockPath := SocketPath(proj)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	srv, err := NewBridgeServer(ctx, BridgeConfig{
+		ProjectRoot: proj,
+		WSURL:       mock.wsURL(),
+		SocketPath:  sockPath,
+		Cache:       "default",
+	})
+	if err != nil {
+		t.Fatalf("NewBridgeServer failed: %v", err)
+	}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.ServeUnix(ctx, sockPath) }()
+
+	client := NewBridgeClient(sockPath)
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if h, err := client.Health(ctx); err == nil && h.OK {
+			break
+		}
+	}
+
+	if _, err := client.Reload(ctx, ReloadRequest{IgnoreCache: true, SettleMs: -1}); err != nil {
+		t.Fatalf("Reload failed: %v", err)
+	}
+	mock.mu.Lock()
+	cacheCalls := strings.Join(mock.cacheCalls, ",")
+	mock.mu.Unlock()
+	if cacheCalls != "bypass:1,default:1" {
+		t.Fatalf("expected temporary bypass+restore under Cache='default', got %q", cacheCalls)
+	}
+
+	_ = client.Shutdown(ctx)
+	<-serveErr
 }

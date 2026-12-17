@@ -336,7 +336,14 @@ func newPageViewportCmd(opts *rootOptions) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var w, h int
 			if args[0] != "reset" {
-				if _, err := fmt.Sscanf(strings.ToLower(args[0]), "%dx%d", &w, &h); err != nil || w <= 0 || h <= 0 {
+				parts := strings.Split(strings.ToLower(args[0]), "x")
+				if len(parts) != 2 {
+					return fmt.Errorf("expected <width>x<height>, e.g. 900x800, or 'reset'")
+				}
+				var werr, herr error
+				w, werr = strconv.Atoi(parts[0])
+				h, herr = strconv.Atoi(parts[1])
+				if werr != nil || herr != nil || w <= 0 || h <= 0 {
 					return fmt.Errorf("expected <width>x<height>, e.g. 900x800, or 'reset'")
 				}
 			}

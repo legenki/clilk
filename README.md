@@ -49,6 +49,7 @@ clilk mcp --print-config        # ready-to-paste JSON for your MCP client
 | `linked_page_eval` | Evaluate JS in the selected tab (dev origins only, see Security) |
 | `linked_page_reload` | Reload (cache bypassed) and return the errors from the reload |
 | `linked_page_probe` | The page as text, for bugs without errors: covered or disabled controls, large overlays, canvas colours |
+| `linked_page_viewport` | Resize the selected tab's viewport (`width`, `height`) or `reset` it to the window size (dev origins only) |
 | `linked_page_screenshot` | PNG returned as an MCP image block (dev origins only) |
 | `linked_page_diff` | Pixel diff of the live tab against a baseline, with bounding box |
 | `linked_status` | Project root, active profiles, link states, attached contexts |
@@ -88,6 +89,7 @@ clilk page console [--errors] [--network] [--console] [--clear] [--raw]   # one 
 clilk page eval "redraw()"
 clilk page reload [--ignore-cache] [--clear-console]      # prints errors from the reload
 clilk page probe                     # covered/disabled controls, overlays, canvas colours, as text
+clilk page viewport 900x800          # resize viewport (or 'reset' to restore window size)
 clilk page screenshot [file.png]
 
 clilk page diff --save-baseline
@@ -143,7 +145,7 @@ Keys are paths inside the project (they become symlinks); values are where they 
 CLILK hands a real browser and a real shell process to whatever drives it, often an AI agent. The defaults are meant to keep that blast radius small:
 
 - **Dedicated Firefox profile.** `--launch` starts Firefox with `~/.local/share/clilk/firefox-profile`, not your everyday profile. While the debugging port is open, any local process can drive that browser, so it should not be the one signed in to your mail or bank. Use `--firefox-profile default` (or `contexts.browser.profile: default`) only if you accept that.
-- **Eval and screenshots only on dev origins.** `page eval`, `page screenshot`, `page diff` and `page open` refuse tabs whose current URL is outside `contexts.browser.eval_allow`. The default is `localhost`, `127.0.0.1`, `::1`, `0.0.0.0`, `*.localhost`, `*.test`, `file:` and `about:blank`. `page open` uses the same list, so an agent cannot point the browser at arbitrary sites either. Add LAN hosts or staging domains explicitly (`192.168.1.20:5173`, `*.staging.example.com`); `"*"` turns the guard off. The URL is checked on every call, so a tab that navigated away from your dev server stops being reachable. Eval is arbitrary JavaScript — the allowlist limits *where* it runs, not *what* it does.
+- **Page actions only on dev origins.** `page eval`, `page console`, `page reload`, `page probe`, `page viewport`, `page screenshot`, `page diff` and `page open` refuse tabs whose current URL is outside `contexts.browser.eval_allow`. The default is `localhost`, `127.0.0.1`, `::1`, `0.0.0.0`, `*.localhost`, `*.test`, `about:blank`, and `file:` URLs inside the project directory. `page open` uses the same list, so an agent cannot point the browser at arbitrary sites either. Add LAN hosts, staging domains, or explicit `"file:"` if needed (`192.168.1.20:5173`, `*.staging.example.com`); `"*"` turns the guard off. The URL is checked on every call, so a tab that navigated away from your dev server stops being reachable. Eval is arbitrary JavaScript — the allowlist limits *where* it runs, not *what* it does.
 - Firefox's own pages (`about:home`, `about:newtab`) cannot be scripted over WebDriver BiDi at all; CLILK says so and points to `page open`.
 - `page tabs` still lists the URLs and titles of all open tabs.
 - The bridge listens on a Unix socket with mode `0600`. `ctx detach browser` calls `session.end`, never `browser.close`.

@@ -84,11 +84,11 @@ func TestMCPProtocolAndFilesystemTools(t *testing.T) {
 		t.Fatalf("unexpected protocolVersion: %+v", initMap)
 	}
 
-	// tools/list returns 16 tools
+	// tools/list returns 17 tools
 	listMap, _ := resps[2].Result.(map[string]any)
 	toolsSlice, _ := listMap["tools"].([]any)
-	if len(toolsSlice) != 16 {
-		t.Fatalf("expected 16 tools, got %d", len(toolsSlice))
+	if len(toolsSlice) != 17 {
+		t.Fatalf("expected 17 tools, got %d", len(toolsSlice))
 	}
 
 	// unknown/method -> -32601
@@ -131,7 +131,7 @@ func TestMCPBrowserToolsIncludingImageScreenshot(t *testing.T) {
 			switch req.Method {
 			case "session.new":
 				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{"sessionId": "s1"}}
-			case "session.subscribe", "session.end", "network.setCacheBehavior":
+			case "session.subscribe", "session.end", "network.setCacheBehavior", "browsingContext.setViewport":
 				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{}}
 			case "browsingContext.getTree":
 				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{
@@ -201,10 +201,11 @@ func TestMCPBrowserToolsIncludingImageScreenshot(t *testing.T) {
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"linked_page_console","arguments":{}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"linked_page_reload","arguments":{}}}`,
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"linked_page_screenshot","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"linked_page_viewport","arguments":{"width":900,"height":800}}}`,
 	)
 
-	if len(resps) != 6 {
-		t.Fatalf("expected 6 responses, got %d", len(resps))
+	if len(resps) != 7 {
+		t.Fatalf("expected 7 responses, got %d", len(resps))
 	}
 
 	// Eval exception returns isError: true
@@ -226,6 +227,12 @@ func TestMCPBrowserToolsIncludingImageScreenshot(t *testing.T) {
 	decoded, err := base64.StdEncoding.DecodeString(imgBlock["data"].(string))
 	if err != nil || len(decoded) < 8 || string(decoded[1:4]) != "PNG" {
 		t.Fatalf("invalid PNG base64 in screenshot block: err=%v len=%d", err, len(decoded))
+	}
+
+	// Viewport resize succeeds without error
+	vpMap, _ := resps[6].Result.(map[string]any)
+	if vpMap["isError"] == true {
+		t.Fatalf("expected linked_page_viewport to succeed, got %+v", vpMap)
 	}
 }
 
