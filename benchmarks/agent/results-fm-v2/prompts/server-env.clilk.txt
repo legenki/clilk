@@ -1,0 +1,12 @@
+Symptom reported by the user: The dashboard shows 'Failed to load config'.
+
+Runtime evidence:
+Browser: page load errors (1):
+- [network_error] FETCH ERROR (NS_ERROR_NET_RESET): GET http://localhost:5180/api/config
+Dev server: errors in its output:
+- [traceback] KeyError: 'APP_CONFIG' (x20)
+    while: Exception occurred during processing of request from ('127.0.0.1', 60588)
+    at /private/var/folders/98/w77lv2zj59j8fp485gwc4pr80000gn/T/webapp-dolhni36/project/server.py:15 in do_GET
+    at /private/var/folders/98/w77lv2zj59j8fp485gwc4pr80000gn/T/webapp-dolhni36/project/server.py:8 in load_config
+Workspace check (clilk doctor):
+- no problems

@@ -1,0 +1,10 @@
+Symptom reported by the user: The headings and body text render in a serif fallback font instead of Inter.
+
+Runtime evidence:
+Browser: page load errors (1):
+- [network_http 404] 404 File not found GET http://localhost:5180/assets/fonts/Inter.woff2
+    related: downloadable font: download failed (font-family: "Inter" style:normal weight:400 width:100 src index:0): status=2147746065 source: http://localhost:5180/assets/fonts/Inter.woff2
+Dev server: errors in its output:
+- none
+Workspace check (clilk doctor):
+- no problems

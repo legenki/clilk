@@ -6,3 +6,4 @@ results-*/
 __pycache__/
 *.bak
 !results-fm-v1/
+!results-fm-v2/

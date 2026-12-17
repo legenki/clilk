@@ -1,0 +1,20 @@
+Symptom reported by the user: Clicking the +1 button does nothing; the counter stays at 0.
+
+Project files: index.html, counter.js
+
+--- index.html ---
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Counter</title>
+<script src="/counter.js"></script></head>
+<body><h1>Counter</h1><button id="inc">+1</button> <span id="value">0</span></body></html>
+
+
+--- counter.js ---
+let count = 0;
+const button = document.getElementById('inc');
+const value = document.getElementById('value');
+button.addEventListener('click', () => {
+  count += 1;
+  value.textContent = String(count);
+});
+
