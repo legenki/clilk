@@ -276,6 +276,7 @@ def parse_transcript(lines):
         "cache_read_tokens": usage.get("cache_read_input_tokens", 0),
         "output_tokens": usage.get("output_tokens", 0),
         "answer": result.get("result", ""),
+        "api_error": result.get("api_error") or (result.get("api_error_type") if result.get("is_error") else None),
     }
 
 
@@ -387,6 +388,11 @@ def run_one(name, sc, cond, idx, args, bare):
         if p.returncode != 0 and not p.stdout.strip():
             rec["error"] = (p.stderr or "")[-1000:]
         rec.update(parse_transcript(p.stdout.splitlines()))
+        if rec.get("api_error"):
+            # usage limit / rate limit / auth: the agent never ran, so this is
+            # not a result. main() stops and does not record it.
+            rec["aborted"] = rec["api_error"]
+            return rec
         g = grade(rec.get("answer"), sc["grade"])
         if fix:
             rec["diagnosis_correct"] = g["correct"]
@@ -566,6 +572,10 @@ def main():
     for n, (i, s, c) in enumerate(plan, 1):
         print(f"[{n}/{len(plan)}] {s} / {c} / run {i} ... ", end="", flush=True)
         rec = run_one(s, scenarios[s], c, i, args, bare)
+        if rec.get("aborted"):
+            print(f"STOPPED: Claude Code returned {rec['aborted']!r}: {rec.get('answer', '')[:120]}")
+            print("Nothing recorded for this run. Re-run the same command later; finished runs are kept.")
+            sys.exit(2)
         with open(RESULTS / "results.jsonl", "a") as f:
             f.write(json.dumps(rec) + "\n")
         status = "ERROR " + rec["error"][:80] if rec.get("error") else ("correct" if rec.get("correct") else "wrong")
