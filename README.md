@@ -204,6 +204,16 @@ Limits (Claude runs): one model, 5 runs per cell, small and medium projects; the
 
 For a small model, runtime evidence is what makes the diagnosis possible: the 113-file storefront (0/5 from files — only 17 files fit — vs 5/5 with evidence that names `toFixed`), a dangling symlink (0/5 → 4–5/5 via `doctor`), a missing env var (2–4/5 → 5/5 combined). Folding tracebacks into problems cut the combined prompt by 43% at the same accuracy — but only after keeping the source line under each project frame: without `with open(os.environ["APP_CONFIG"])` the env-var scenario fell from 5/5 to 1/5 (run 2). Where there is no error to report, `page probe` (run 4) closed one gap: the click-swallowing overlay went from 0–1/5 to 5/5, because the probe names the layer that a click at the button's centre hits (two of the five answers still misstate its pointer-events). The canvas sketch stayed at 0/15: "the canvas shows a single colour" restates the symptom, and the model does not get from there to the reversed layer sort. Reporting the localStorage feature flag (run 3) did not get `fm` to connect it to the bug (≤2/5). With 5 runs per cell, differences of one or two are noise. Run changes: 2 folded tracebacks (without source lines), 3 kept the source lines and added page state, 4 added `page probe`. The combined prompt shrank from 3,237 to about 1,900 characters. Data: `results-fm-v1/` … `results-fm-v3/`, `results-fm/`.
 
+**Held-out check: real bugs from another project.** The scenarios above were written by the same person who built the features, so they can flatter them. As a check, four bugs that the `notagen` project actually shipped and fixed were rebuilt at their buggy commits on the real stack (Vite + React + TSX; code read from a local checkout, not stored here — see `scenarios-real/`). Product features were frozen before running them. One (a localhost/IPv6 proxy bug) did not reproduce on the test machine and was skipped. `fm`, 5 runs each, strict grading (the answer must name the cause, not restate the symptom or the error text):
+
+| What `fm` sees | React duplicate keys | Objects as React children | Fixed badge under the tab bar | Total |
+|---|---:|---:|---:|---:|
+| Project files only | 0/5 | 0/5 | 2/5 | 2/15 |
+| CLILK runtime evidence only | 0/5 | 0/5 | 1/5 | 1/15 |
+| Runtime evidence + files | 5/5 | 0/5 | 2/5 | 7/15 |
+
+It generalizes less than the in-house scenarios suggested (47% vs 64% combined). Runtime evidence alone rarely leads the small model past restating the error, and React's own hint ("use an array instead") misled it on the objects-as-children bug every time. A first grading pass, which accepted restated symptoms, had scored 39/45 — the strict numbers are the ones to trust.
+
 `validate_scenarios.py` proves each check fails on the planted bug and passes on a reference fix.
 
 `scripts/live_smoke.py` is an end-to-end check against a real Firefox.
