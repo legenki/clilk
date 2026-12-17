@@ -108,6 +108,10 @@ func TestBridgeServerAndClientRoundtrip(t *testing.T) {
 		t.Fatalf("Use match sketch: %v", err)
 	}
 
+	if err := client.Viewport(ctx, ViewportRequest{Width: 900, Height: 800}); err != nil {
+		t.Fatalf("Viewport: %v", err)
+	}
+
 	// Eval success + exception
 	ev, err := client.Eval(ctx, EvalRequest{Expression: "1+1", AwaitPromise: true})
 	if err != nil || !ev.OK || ev.Formatted != "2" {

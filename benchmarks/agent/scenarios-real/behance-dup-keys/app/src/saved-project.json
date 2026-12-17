@@ -1,0 +1,12 @@
+{
+  "name": "Night Bus",
+  "genre": "synthwave",
+  "system": {"palette": "Primary #1B1F3B, accent #FF6B35, highlight #F7C59F, neutral #EFEFD0", "merch": "Tote, tee, enamel pin"},
+  "behance": {
+    "structure": "1. Cover — Night Bus, title over the highway photo\n2. Concept — songs for empty highways and late trains\n3. Colour palette — night blue and sodium orange\n3. Moodboard — tunnels, neon signs, rain on glass\n4. Logo — the route-number mark\n5. Merch — tote, tee and enamel pin\n6. Closing — credits and thanks",
+    "logo": "A route-number badge with the initials NB.",
+    "visuals": "Long exposure highway photos, grain, sodium light.",
+    "palette": "#1B1F3B, #FF6B35, #F7C59F, #EFEFD0",
+    "merch": "Tote with the route mark, tee with the cover, enamel pin."
+  }
+}

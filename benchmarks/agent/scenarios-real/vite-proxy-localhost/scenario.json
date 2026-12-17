@@ -1,0 +1,12 @@
+{
+  "suite": "real",
+  "project": "notagen",
+  "symptom": "In dev the token usage panel says 'Failed to load usage (HTTP 500)'. The backend is running: curl http://127.0.0.1:3001/api/usage returns the numbers.",
+  "source": {"bug": {"rev": "e029e85^", "paths": ["vite.config.ts", "backend/server.ts"]},
+             "fix": {"rev": "e029e85", "paths": ["vite.config.ts"]}},
+  "server": "vite",
+  "backend": "backend-stub.mjs",
+  "expect": {"page_errors": true, "server_errors": true},
+  "grade": {"all": ["localhost|ipv6|::1|127\\.0\\.0\\.1|ipv4"], "any": ["proxy|target|vite|resolve|bind"]},
+  "truth": "vite.config.ts proxies /api to http://localhost:3001; Node resolves localhost to ::1 first, but the backend listens on 0.0.0.0 (IPv4 only), so the proxy gets ECONNREFUSED and Vite answers 500. Fixed in e029e85 by targeting 127.0.0.1."
+}

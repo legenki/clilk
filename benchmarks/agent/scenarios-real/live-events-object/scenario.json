@@ -1,0 +1,11 @@
+{
+  "suite": "real",
+  "project": "notagen",
+  "symptom": "The Live & Events tab is completely blank: no heading, no cards, nothing renders.",
+  "source": {"bug": {"rev": "ae9a90b^", "paths": ["src/components/tabs/LiveEventsTab.tsx", "src/components/ui", "src/types.ts", "src/styles.css", "vite.config.ts"]},
+             "fix": {"rev": "ae9a90b", "paths": ["src/components/tabs/LiveEventsTab.tsx"]}},
+  "server": "vite",
+  "expect": {"page_errors": true},
+  "grade": {"all": ["object"], "any": ["string|bandsintownsetup|releaseintegration|react child|render|step1|setlistnotes"]},
+  "truth": "The generator returned objects ({step1, step2, ...}, {setlistNotes, ...}) for bandsintownSetup and releaseIntegration, which the tab renders as React children; React throws 'Objects are not valid as a React child' and the whole tab unmounts. Fixed in ae9a90b by coercing to strings."
+}

@@ -466,6 +466,17 @@ func (c *BiDiClient) CaptureScreenshot(ctx context.Context, contextID string) ([
 	return pngBytes, nil
 }
 
+// SetViewport sets the tab's viewport size in CSS pixels; width/height 0
+// resets it to the window size.
+func (c *BiDiClient) SetViewport(ctx context.Context, contextID string, width, height int) error {
+	var vp any
+	if width > 0 && height > 0 {
+		vp = map[string]any{"width": width, "height": height}
+	}
+	_, err := c.Call(ctx, "browsingContext.setViewport", map[string]any{"context": contextID, "viewport": vp})
+	return err
+}
+
 func (c *BiDiClient) Activate(ctx context.Context, contextID string) error {
 	_, err := c.Call(ctx, "browsingContext.activate", map[string]any{
 		"context": contextID,

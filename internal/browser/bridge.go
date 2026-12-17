@@ -288,6 +288,7 @@ func (s *BridgeServer) routes() http.Handler {
 	mux.HandleFunc("/reload", s.handleReload)
 	mux.HandleFunc("/open", s.handleOpen)
 	mux.HandleFunc("/probe", s.handleProbe)
+	mux.HandleFunc("/viewport", s.handleViewport)
 	mux.HandleFunc("/screenshot", s.handleScreenshot)
 	mux.HandleFunc("/title", s.handleTitle)
 	mux.HandleFunc("/shutdown", s.handleShutdown)
@@ -533,6 +534,32 @@ func explainBiDiError(err error) error {
 		return fmt.Errorf("%w\nhint: the selected tab is a privileged Firefox page (about:home, about:newtab, ...) that CLILK cannot script; open your dev server with 'clilk page open http://localhost:<port>'", err)
 	}
 	return err
+}
+
+type ViewportRequest struct {
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+	Context string `json:"context,omitempty"`
+}
+
+// handleViewport resizes the selected tab's viewport (responsive checks: a
+// layout bug that only shows on a narrow laptop window).
+func (s *BridgeServer) handleViewport(w http.ResponseWriter, r *http.Request) {
+	var req ViewportRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBridgeError(w, http.StatusBadRequest, errors.New("invalid request"))
+		return
+	}
+	ctxID, err := s.resolveContext(r.Context(), req.Context)
+	if err != nil {
+		writeBridgeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err := s.bidi.SetViewport(r.Context(), ctxID, req.Width, req.Height); err != nil {
+		writeBridgeError(w, http.StatusBadGateway, explainBiDiError(err))
+		return
+	}
+	writeBridgeJSON(w, http.StatusOK, map[string]any{"context": ctxID, "width": req.Width, "height": req.Height})
 }
 
 type ProbeRequest struct {

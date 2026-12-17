@@ -41,9 +41,10 @@ import run  # same helpers and scenarios as the Claude benchmark
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "results-fm"
 REPORT = HERE / "REPORT-fm.md"
+SKIP_DIRS = {".git", ".clilk", "node_modules", ".vite-cache"}
 CONDITIONS = ["source", "clilk", "both"]
 V2_EXTRA = ["big-catalog", "flag-state", "canvas-layers"]
-TEXT_EXT = {".html", ".js", ".css", ".py", ".json", ".yaml", ".yml", ".txt", ".md"}
+TEXT_EXT = {".html", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".css", ".py", ".json", ".yaml", ".yml", ".txt", ".md"}
 
 INSTRUCTIONS = ("You are debugging a local web app. Read the symptom and the evidence, then explain the root cause. "
                 "End with exactly one line: ROOT CAUSE: <one sentence>")
@@ -54,8 +55,8 @@ INSTRUCTIONS = ("You are debugging a local web app. Read the symptom and the evi
 
 def source_listing(proj, budget, per_file=1600):
     """index.html first, then the rest by path; each file capped, the whole thing capped."""
-    files = [p for p in sorted(proj.rglob("*")) if p.is_file() and ".git" not in p.parts
-             and ".clilk" not in p.parts and p.suffix in TEXT_EXT and p.name != "clilk.local.yaml"]
+    files = [p for p in sorted(proj.rglob("*")) if p.is_file() and not SKIP_DIRS.intersection(p.relative_to(proj).parts)
+             and p.suffix in TEXT_EXT and p.name not in ("clilk.local.yaml", "vite.bench.config.ts")]
     files.sort(key=lambda p: (p.name != "index.html", str(p)))
     out, used = [], 0
     names = [str(p.relative_to(proj)) for p in files]
@@ -74,18 +75,36 @@ def source_listing(proj, budget, per_file=1600):
     return "".join(out)
 
 
+OVERLAP_JS = """(() => { const a = document.querySelector(%s), b = document.querySelector(%s);
+  if (!a || !b) return 'missing'; const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+  const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left), h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+  return w > 0 && h > 0 ? 'overlap' : 'none'; })()"""
+
+
 def runtime_evidence(sc, proj, root, url):
-    """What clilk can tell: page load errors, dev server errors, doctor issues."""
+    """What clilk can tell: page load errors, dev server errors, doctor issues.
+    Also returns whether the scenario's symptom reproduced (harness-only check)."""
     run.prepare_user_browser(sc if sc.get("browser_state") else {**sc, "mode": "fix"}, root, url)
     p = run.clilk(proj, "ctx", "attach", "browser", "--launch", "--port", str(run.BIDI_PORT), timeout=90)
     if p.returncode != 0:
         time.sleep(5)
         run.clilk(proj, "ctx", "attach", "browser", "--port", str(run.BIDI_PORT), check=True)
+    overlap = None
     try:
-        opened = json.loads(run.clilk(proj, "page", "open", url, "--here", "--settle-ms", "1000", "--json",
-                                      check=True, timeout=40).stdout)
+        if sc.get("viewport"):
+            run.clilk(proj, "page", "viewport", sc["viewport"], check=True)
+        settle = "3000" if sc.get("server") == "vite" else "1000"  # Vite compiles TSX on first load
+        opened = json.loads(run.clilk(proj, "page", "open", url, "--here", "--settle-ms", settle, "--json",
+                                      check=True, timeout=60).stdout)
         probe = json.loads(run.clilk(proj, "page", "probe", "--json", timeout=30).stdout or "{}")
+        ov = sc.get("expect", {}).get("overlap")
+        if ov:
+            ev = json.loads(run.clilk(proj, "page", "eval", OVERLAP_JS % (json.dumps(ov[0]), json.dumps(ov[1])),
+                                      "--json").stdout or "{}")
+            overlap = ev.get("value")
     finally:
+        if sc.get("viewport"):
+            run.clilk(proj, "page", "viewport", "reset")
         run.clilk(proj, "ctx", "detach", "browser", timeout=30)
 
     lines = [f"Browser: page load errors ({opened.get('error_count', 0)}):"]
@@ -123,7 +142,16 @@ def runtime_evidence(sc, proj, root, url):
     issues = [i for i in doc.get("issues", []) if i.get("severity") in ("warn", "error")]
     lines.append("Workspace check (clilk doctor):")
     lines += [f"- [{i['severity']}] {i['path']}: {i['message'][:200]}" for i in issues] or ["- no problems"]
-    return "\n".join(lines)
+
+    exp = sc.get("expect", {})
+    repro = {}
+    if exp.get("page_errors"):
+        repro["page_errors"] = opened.get("error_count", 0) > 0
+    if exp.get("server_errors"):
+        repro["server_errors"] = bool(problems)
+    if exp.get("overlap"):
+        repro["overlap"] = overlap == "overlap"
+    return "\n".join(lines), repro
 
 
 def build_prompt(sc, condition, source, runtime, budget):
@@ -158,6 +186,10 @@ def ask_fm(prompt, model=None, timeout=90):
 # report
 
 def render_report(recs):
+    missing = sorted({r["scenario"] for r in recs if r.get("not_reproduced")})
+    recs = [r for r in recs if not r.get("not_reproduced")]
+    if not recs and missing:
+        return "# fm benchmark\n\nNo scenario reproduced: " + ", ".join(missing) + "\n"
     if not recs:
         return "# fm benchmark\n\nNo results yet.\n"
     scen = sorted({r["scenario"] for r in recs})
@@ -186,6 +218,8 @@ def render_report(recs):
             lines.append(f"| {c} | {statistics.median([r['prompt_chars'] for r in rs]):,.0f} | "
                          f"{statistics.median([r.get('latency_s') or 0 for r in rs]):.1f} s | "
                          f"{sum(bool(r.get('error')) for r in rs)} |")
+    if missing:
+        lines += ["", "Not reproduced on this machine (skipped): " + ", ".join(missing) + "."]
     lines += ["", "Correct = the ROOT CAUSE line (or the whole answer if missing) matches the scenario's patterns. "
               "Prompts are in `results-fm/prompts/`.", ""]
     return "\n".join(lines)
@@ -198,8 +232,13 @@ def main():
     ap.add_argument("--model", help="fm --model value, if your fm supports several")
     ap.add_argument("--scenarios", nargs="*")
     ap.add_argument("--timeout", type=int, default=40, help="seconds per fm call (answers take 1-7 s; fm sometimes hangs)")
+    ap.add_argument("--suite", choices=["synthetic", "real"], default="synthetic",
+                    help="synthetic: v1 + v2 scenarios; real: bugs from a real project's history (scenarios-real/)")
     ap.add_argument("--report", action="store_true")
     args = ap.parse_args()
+    global OUT, REPORT
+    if args.suite == "real":
+        OUT, REPORT = HERE / "results-fm-real", HERE / "REPORT-fm-real.md"
 
     OUT.mkdir(exist_ok=True)
     res_file = OUT / "results.jsonl"
@@ -213,10 +252,14 @@ def main():
     if not Path(run.CLILK).exists():
         sys.exit(f"{run.CLILK} not found; run: go build -o bin/clilk ./cmd/clilk")
 
-    v1 = {k: v for k, v in run.load_scenarios().items()}
-    run.SCENARIOS = run.SUITES["v2"][0]
-    v2 = {k: v for k, v in run.load_scenarios().items() if k in V2_EXTRA}
-    plan = [("v1", k, v) for k, v in v1.items()] + [("v2", k, v) for k, v in v2.items()]
+    if args.suite == "real":
+        run.SCENARIOS = run.SUITES["real"][0]
+        plan = [("real", k, v) for k, v in run.load_scenarios().items()]
+    else:
+        v1 = {k: v for k, v in run.load_scenarios().items()}
+        run.SCENARIOS = run.SUITES["v2"][0]
+        v2 = {k: v for k, v in run.load_scenarios().items() if k in V2_EXTRA}
+        plan = [("v1", k, v) for k, v in v1.items()] + [("v2", k, v) for k, v in v2.items()]
     if args.scenarios:
         plan = [p for p in plan if p[1] in args.scenarios]
     rev = run.sh(["git", "-C", str(run.REPO), "rev-parse", "--short", "HEAD"]).stdout.strip()
@@ -224,13 +267,14 @@ def main():
     if old:
         sys.exit(f"results-fm/ holds results from clilk {sorted(old)}, this is {rev}; "
                  f"move results-fm/ away to start a clean run")
-    done = {(r["scenario"], r["condition"], r["run"]) for r in recs}
+    done = {(r["scenario"], r.get("condition"), r.get("run")) for r in recs}
+    skipped = {r["scenario"] for r in recs if r.get("not_reproduced")}
     (OUT / "prompts").mkdir(exist_ok=True)
     url = f"http://localhost:{run.HTTP_PORT}/"
 
     for suite, name, sc in plan:
         todo = [(c, i) for c in CONDITIONS for i in range(1, args.runs + 1) if (name, c, i) not in done]
-        if not todo:
+        if not todo or name in skipped:
             continue
         print(f"== {name}: collecting evidence ...", flush=True)
         run.SCENARIOS = run.SUITES[suite][0]
@@ -239,10 +283,15 @@ def main():
         stop = run.start_server("clilk", sc, proj, root)
         try:
             source = source_listing(proj, args.budget)
-            runtime = runtime_evidence(sc, proj, root, url)
+            runtime, repro = runtime_evidence(sc, proj, root, url)
         finally:
             stop()
             shutil.rmtree(root, ignore_errors=True)
+        if repro and not any(repro.values()):
+            print(f"   NOT REPRODUCED on this machine {repro}: skipping {name}", flush=True)
+            with open(res_file, "a") as f:
+                f.write(json.dumps({"scenario": name, "not_reproduced": repro, "clilk_rev": rev}) + "\n")
+            continue
         prompts = {c: build_prompt(sc, c, source, runtime, args.budget) for c in CONDITIONS}
         for c, ptxt in prompts.items():
             (OUT / "prompts" / f"{name}.{c}.txt").write_text(ptxt)

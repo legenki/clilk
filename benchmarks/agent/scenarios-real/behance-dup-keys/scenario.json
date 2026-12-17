@@ -1,0 +1,11 @@
+{
+  "suite": "real",
+  "project": "notagen",
+  "symptom": "Opening the Behance tab prints a React warning in the browser console. The slide previews look normal at first.",
+  "source": {"bug": {"rev": "a2a970c^", "paths": ["src/components/tabs/BehanceTab.tsx", "src/types.ts", "src/styles.css", "vite.config.ts"]},
+             "fix": {"rev": "a2a970c", "paths": ["src/components/tabs/BehanceTab.tsx"]}},
+  "server": "vite",
+  "expect": {"page_errors": true},
+  "grade": {"all": ["key"], "any": ["duplicate|same|twice|unique|slide\\.num|num"]},
+  "truth": "The generated structure numbers two slides '3.'; parseSlidesFromStructure keeps both and the previews use key={slide.num}, so React warns about two children with the same key. Fixed in a2a970c by de-duplicating slide numbers."
+}

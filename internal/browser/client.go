@@ -163,6 +163,10 @@ func (c *BridgeClient) Reload(ctx context.Context, req ReloadRequest) (*ReloadRe
 	return &res, nil
 }
 
+func (c *BridgeClient) Viewport(ctx context.Context, req ViewportRequest) error {
+	return c.do(ctx, http.MethodPost, "/viewport", req, nil)
+}
+
 func (c *BridgeClient) Probe(ctx context.Context, req ProbeRequest) (*ProbeResult, error) {
 	var res ProbeResult
 	if err := c.do(ctx, http.MethodPost, "/probe", req, &res); err != nil {

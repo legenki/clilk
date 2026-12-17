@@ -143,6 +143,8 @@ func newMockBiDiServer(t *testing.T) *mockBiDiServer {
 					"id":     req.ID,
 					"result": map[string]any{"navigation": "nav-1", "url": "http://localhost:5173/sketch"},
 				}
+			case "browsingContext.setViewport":
+				resp = map[string]any{"type": "success", "id": req.ID, "result": map[string]any{}}
 			case "network.setCacheBehavior":
 				var p struct {
 					CacheBehavior string   `json:"cacheBehavior"`

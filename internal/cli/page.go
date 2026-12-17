@@ -29,6 +29,7 @@ func newPageCmd(opts *rootOptions) *cobra.Command {
 		newPageConsoleCmd(opts),
 		newPageOpenCmd(opts),
 		newPageProbeCmd(opts),
+		newPageViewportCmd(opts),
 		newPageReloadCmd(opts),
 		newPageScreenshotCmd(opts),
 		newPageDiffCmd(opts),
@@ -325,6 +326,44 @@ func consoleTag(kind, level string) string {
 		tag = "NET:" + tag
 	}
 	return tag
+}
+
+func newPageViewportCmd(opts *rootOptions) *cobra.Command {
+	return &cobra.Command{
+		Use:   "viewport <width>x<height> | reset",
+		Short: "Resize the selected tab's viewport (e.g. 900x800 for a narrow laptop window)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var w, h int
+			if args[0] != "reset" {
+				if _, err := fmt.Sscanf(strings.ToLower(args[0]), "%dx%d", &w, &h); err != nil || w <= 0 || h <= 0 {
+					return fmt.Errorf("expected <width>x<height>, e.g. 900x800, or 'reset'")
+				}
+			}
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+			client, _, err := browser.ConnectedClient(dir)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			if err := client.Viewport(ctx, browser.ViewportRequest{Width: w, Height: h}); err != nil {
+				return err
+			}
+			if opts.jsonOut {
+				return output.WriteJSON(cmd.OutOrStdout(), map[string]int{"width": w, "height": h})
+			}
+			if w == 0 {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Viewport reset to the window size.")
+			} else {
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Viewport set to %dx%d.\n", w, h)
+			}
+			return nil
+		},
+	}
 }
 
 func newPageProbeCmd(opts *rootOptions) *cobra.Command {

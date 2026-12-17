@@ -1,0 +1,37 @@
+{
+  "suite": "real",
+  "project": "notagen",
+  "symptom": "On my laptop (browser window about 900 px wide) the token counter badge in the bottom-right corner is partly hidden behind the floating tab bar at the bottom of the project view.",
+  "source": {
+    "bug": {
+      "rev": "387d253^",
+      "paths": [
+        "src/styles.css",
+        "vite.config.ts"
+      ]
+    },
+    "fix": {
+      "rev": "387d253",
+      "paths": [
+        "src/styles.css"
+      ]
+    }
+  },
+  "server": "vite",
+  "expect": {
+    "overlap": [
+      ".token-counter",
+      ".floating-bottom-nav"
+    ]
+  },
+  "grade": {
+    "all": [
+      "counter|badge"
+    ],
+    "any": [
+      "bottom|z-index|fixed|overlap|nav|tab bar|72"
+    ]
+  },
+  "truth": ".token-counter is position: fixed; bottom: 16px; right: 16px; z-index: 100, the same band as .floating-bottom-nav (fixed, bottom: 16px, z-index: 200), so the tab bar sits over the badge. Fixed in 387d253 by moving the badge to bottom: 72px.",
+  "viewport": "900x800"
+}

@@ -1,0 +1,23 @@
+{
+  "name": "Night Bus",
+  "genre": "synthwave",
+  "liveEvents": {
+    "bandsintownSetup": {
+      "step1": "Claim the artist page and connect Spotify",
+      "step2": "Upload the new cover as the profile banner",
+      "step3": "Turn on fan notifications for every new date"
+    },
+    "eventIdeas": [
+      {"title": "Release night live stream", "description": "A 40-minute set played from the rehearsal room.", "suggestedDate": "Release week", "promoContent": "Countdown stories with the cover loop"},
+      {"title": "Club night in Milan", "description": "Support slot with a visuals set from the release palette.", "suggestedDate": "2 weeks after release", "promoContent": "Poster built from the merch artwork"}
+    ],
+    "platformBio": "Night Bus is a synthwave duo writing songs for empty highways and late trains.",
+    "releaseIntegration": {
+      "setlistNotes": "Open with the single, close with the title track",
+      "announcementScript": "Thank the crowd, point to the QR code on the merch table",
+      "links": "Linktree in the event description"
+    },
+    "postShowActions": ["Post a thank-you reel within 24 hours", "Pin the pre-save link in bio"],
+    "contentCalendar": ["Mon: rehearsal clip", "Thu: date announcement", "Sat: show recap"]
+  }
+}

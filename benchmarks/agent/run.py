@@ -57,6 +57,11 @@ SUITES = {
     "v2": (HERE / "scenarios-v2", HERE / "results-v2", HERE / "REPORT-v2.md"),
 }
 SCENARIOS, RESULTS, REPORT = SUITES["v1"]
+SUITES["real"] = (HERE / "scenarios-real", HERE / "results-real", HERE / "REPORT-real.md")
+
+# Real-project scenarios read their code from a local checkout at the buggy
+# commit (nothing from that project is stored in this repo).
+REAL_REPOS = {"notagen": os.environ.get("NOTAGEN_DIR", str(Path.home() / "Documents/GitHub/notagen"))}
 HTTP_PORT = 5180
 BIDI_PORT = 9334
 CONDITIONS = ["bash", "ffmcp", "clilk"]
@@ -129,7 +134,17 @@ def load_scenarios(names=None):
     return out
 
 
+def deps_dir(sc):
+    """node_modules shared by real-project scenarios (default: the project's own)."""
+    return os.environ.get("BENCH_DEPS_DIR") or str(Path(REAL_REPOS[sc["project"]]) / "node_modules")
+
+
 def server_cmd(sc):
+    if sc.get("server") == "vite":
+        vite = f"node {deps_dir(sc)}/vite/bin/vite.js --config vite.bench.config.ts --port {HTTP_PORT} --strictPort --host 127.0.0.1"
+        if sc.get("backend"):
+            return f"sh -c 'node {sc['backend']} & exec {vite}'"
+        return vite
     if sc.get("server") == "custom":
         return sc["server_cmd"].format(python=sys.executable, port=HTTP_PORT)
     return f"{sys.executable} -m http.server {HTTP_PORT} --bind 127.0.0.1"
@@ -187,7 +202,39 @@ def detect_bare():
 # --------------------------------------------------------------------------
 # one run
 
-def prepare_project(name, sc, root):
+def extract_real(sc, variant, dest):
+    """Write the scenario's files at its bug (or fix) revision into dest."""
+    spec = sc["source"][variant]
+    snap = os.environ.get("REAL_SOURCE_DIR")  # offline: <dir>/<scenario>/<variant>/...
+    if snap:
+        src = Path(snap) / sc["_name"] / variant
+        shutil.copytree(src, dest, dirs_exist_ok=True)
+        return
+    repo = REAL_REPOS[sc["project"]]
+    if not Path(repo, ".git").exists():
+        raise RuntimeError(f"{sc['project']} checkout not found at {repo} (set NOTAGEN_DIR)")
+    tar = subprocess.run(["git", "-C", repo, "archive", "--format=tar", spec["rev"], *spec["paths"]],
+                         capture_output=True, check=True).stdout
+    subprocess.run(["tar", "-x", "-C", str(dest)], input=tar, check=True)
+
+
+def prepare_project(name, sc, root, variant="bug"):
+    proj = root / "project"
+    if sc.get("suite") == "real":
+        sc["_name"] = name
+        shutil.copytree(SCENARIOS / name / "app", proj, copy_function=shutil.copy)
+        extract_real(sc, "bug", proj)
+        if variant == "fix":
+            extract_real(sc, "fix", proj)
+        shutil.copy(SCENARIOS / "_common_vite.bench.config.ts", proj / "vite.bench.config.ts")
+        (proj / "node_modules").symlink_to(deps_dir(sc))
+        os.environ["BENCH_DEPS_DIR"] = os.path.realpath(deps_dir(sc))
+        sh(["git", "init", "-q", str(proj)])
+        (proj / ".gitignore").write_text("node_modules\n.vite-cache\n")
+        git = ["git", "-C", str(proj), "-c", "user.name=dev", "-c", "user.email=dev@example.com"]
+        sh(git + ["add", "-A"])
+        sh(git + ["commit", "-q", "-m", "current state"])
+        return proj
     proj = root / "project"
     shutil.copytree(SCENARIOS / name / "app", proj, symlinks=True, copy_function=shutil.copy,
                     ignore=shutil.ignore_patterns(".keep"))
