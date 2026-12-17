@@ -114,7 +114,7 @@ func toolDefinitions() []ToolDefinition {
 		},
 		{
 			Name:        "linked_page_open",
-			Description: "Open a dev URL (e.g. http://localhost:5173) in a new Firefox tab, or in the selected tab with here=true, and select it. Returns the errors the page produced while loading (JS exceptions, console errors, failed requests; grouped, plus a 500 ms settle window), so a separate linked_page_console call is usually not needed. Only URLs allowed by contexts.browser.eval_allow can be opened.",
+			Description: "Open a dev URL (e.g. http://localhost:5173) in a new Firefox tab, or in the selected tab with here=true, and select it. Returns the errors the page produced while loading (JS exceptions, console errors, failed requests; grouped, plus a 500 ms settle window), browser state (storage, service workers) and probe findings (covered controls, single-colour canvases), so a separate linked_page_console call is usually not needed. Only URLs allowed by contexts.browser.eval_allow can be opened.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -138,6 +138,11 @@ func toolDefinitions() []ToolDefinition {
 					"settle_ms":     map[string]any{"type": "integer", "description": "Keep collecting errors this long after load (default 500, -1 to skip)"},
 				},
 			},
+		},
+		{
+			Name:        "linked_page_probe",
+			Description: "Describe the selected tab as text, for bugs with no console error: controls whose centre is covered by another element (with its position, z-index, pointer-events), disabled controls, fixed/absolute elements covering most of the viewport, and canvas colours from a 32x32 pixel sample (a single colour means nothing visible was drawn on top). Cheaper than a screenshot. Only on tabs allowed by eval_allow.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
 			Name:        "linked_page_screenshot",
@@ -224,6 +229,8 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		return s.toolPageOpen(ctx, rawArgs)
 	case "linked_page_reload":
 		return s.toolPageReload(ctx, rawArgs)
+	case "linked_page_probe":
+		return s.toolPageProbe(ctx)
 	case "linked_page_screenshot":
 		return s.toolPageScreenshot(ctx, rawArgs)
 	case "linked_page_diff":
@@ -425,6 +432,20 @@ func (s *Server) toolPageConsole(ctx context.Context, rawArgs json.RawMessage) T
 	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	res, err := client.Console(tctx, args)
+	if err != nil {
+		return errorToolResult(err)
+	}
+	return jsonTextResult(res, false)
+}
+
+func (s *Server) toolPageProbe(ctx context.Context) ToolResult {
+	client, _, err := browser.ConnectedClient(s.projectRoot)
+	if err != nil {
+		return errorToolResult(err)
+	}
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	res, err := client.Probe(tctx, browser.ProbeRequest{})
 	if err != nil {
 		return errorToolResult(err)
 	}

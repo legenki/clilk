@@ -246,6 +246,21 @@ def main():
         check("reload --ignore-cache works on Firefox", p.returncode == 0, short(p.stderr or p.stdout, 200))
         time.sleep(1)
 
+        # probe: canvas sampled; a control hidden under an invisible full-screen layer is reported
+        p, pr = clilk(proj, "page", "probe", "--json")
+        canv = (pr or {}).get("canvases", [])
+        check("page probe samples the canvas (not a single colour)", p.returncode == 0 and canv and not canv[0].get("uniform"),
+              short(json.dumps(canv), 200))
+        clilk(proj, "page", "eval", "(() => { const b = document.createElement('button'); b.id = 'probe-btn'; b.textContent = 'Go';"
+              " document.body.prepend(b); const o = document.createElement('div'); o.id = 'probe-layer';"
+              " o.style.cssText = 'position:fixed;inset:0;z-index:9'; document.body.appendChild(o); return true; })()")
+        p, pr = clilk(proj, "page", "probe", "--json")
+        cov = (pr or {}).get("covered", [])
+        check("page probe reports a button covered by an invisible layer (Firefox)",
+              any(c.get("covered_by") == "div#probe-layer" and "probe-btn" in c.get("element", "") for c in cov),
+              short(json.dumps((pr or {}).get("findings", [])), 250))
+        clilk(proj, "page", "eval", "document.getElementById('probe-btn').remove(); document.getElementById('probe-layer').remove(); true")
+
         shot = OUT / "dev-tab.png"
         p, _ = clilk(proj, "page", "screenshot", str(shot), "--json")
         check("screenshot of dev tab", shot.exists() and shot.stat().st_size > 1000,
@@ -271,7 +286,7 @@ def main():
         init, tools, mcon, mshot = mcp_roundtrip(proj)
         names = [t["name"] for t in ((tools or {}).get("result") or {}).get("tools", [])]
         check("mcp initialize", bool(init) and "result" in init, short(json.dumps(init), 200))
-        check("mcp tools/list returns 15 tools", len(names) == 15, ", ".join(names))
+        check("mcp tools/list returns 16 tools", len(names) == 16, ", ".join(names))
         check("mcp linked_page_console sees errors",
               bool(mcon) and "missing.bin" in json.dumps(mcon), short(json.dumps(mcon), 200))
         has_img = bool(mshot) and any(c.get("type") == "image"

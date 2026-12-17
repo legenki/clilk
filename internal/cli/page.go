@@ -28,6 +28,7 @@ func newPageCmd(opts *rootOptions) *cobra.Command {
 		newPageEvalCmd(opts),
 		newPageConsoleCmd(opts),
 		newPageOpenCmd(opts),
+		newPageProbeCmd(opts),
 		newPageReloadCmd(opts),
 		newPageScreenshotCmd(opts),
 		newPageDiffCmd(opts),
@@ -277,6 +278,11 @@ func newPageConsoleCmd(opts *rootOptions) *cobra.Command {
 
 func printLoadErrors(out io.Writer, le browser.LoadErrors) {
 	defer printPageState(out, le.State)
+	defer func() {
+		for _, f := range le.Findings {
+			_, _ = fmt.Fprintf(out, "Probe: %s\n", f)
+		}
+	}()
 	if le.ErrorCount == 0 {
 		_, _ = fmt.Fprintf(out, "No errors during load (+%dms).\n", le.SettleMs)
 		return
@@ -319,6 +325,44 @@ func consoleTag(kind, level string) string {
 		tag = "NET:" + tag
 	}
 	return tag
+}
+
+func newPageProbeCmd(opts *rootOptions) *cobra.Command {
+	return &cobra.Command{
+		Use:   "probe",
+		Short: "Describe the page as text: covered or disabled controls, large overlays, canvas colours",
+		Long: "Checks what a click on each visible control would hit, lists fixed/absolute elements covering\n" +
+			"most of the viewport, and samples canvas pixels. For bugs that produce no console error.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := opts.projectDir()
+			if err != nil {
+				return err
+			}
+			client, _, err := browser.ConnectedClient(dir)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			res, err := client.Probe(ctx, browser.ProbeRequest{})
+			if err != nil {
+				return err
+			}
+			if opts.jsonOut {
+				return output.WriteJSON(cmd.OutOrStdout(), res)
+			}
+			out := cmd.OutOrStdout()
+			_, _ = fmt.Fprintf(out, "Viewport %s, %d visible controls checked.\n", res.Viewport, res.InteractiveChecked)
+			if len(res.Findings) == 0 {
+				_, _ = fmt.Fprintln(out, "Nothing unusual: no covered or disabled controls, no large overlays, no canvases.")
+			}
+			for _, f := range res.Findings {
+				_, _ = fmt.Fprintf(out, "- %s\n", f)
+			}
+			return nil
+		},
+	}
 }
 
 func newPageOpenCmd(opts *rootOptions) *cobra.Command {

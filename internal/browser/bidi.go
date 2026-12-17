@@ -83,6 +83,9 @@ type LoadErrors struct {
 	SettleMs   int            `json:"settle_ms"`
 	// State is browser state outside the code (storage, service workers).
 	State *PageState `json:"state,omitempty"`
+	// Findings are page probe results that point at a problem without an
+	// error: a covered button, a canvas showing a single colour.
+	Findings []string `json:"findings,omitempty"`
 }
 
 type BiDiClient struct {

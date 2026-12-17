@@ -287,6 +287,7 @@ func (s *BridgeServer) routes() http.Handler {
 	mux.HandleFunc("/console", s.handleConsole)
 	mux.HandleFunc("/reload", s.handleReload)
 	mux.HandleFunc("/open", s.handleOpen)
+	mux.HandleFunc("/probe", s.handleProbe)
 	mux.HandleFunc("/screenshot", s.handleScreenshot)
 	mux.HandleFunc("/title", s.handleTitle)
 	mux.HandleFunc("/shutdown", s.handleShutdown)
@@ -517,7 +518,11 @@ func (s *BridgeServer) loadErrors(ctx context.Context, contextID string, after u
 		}
 	}
 	groups := GroupEntries(s.buf.Query(contextID, ConsoleQueryOptions{AfterID: after, ErrorsOnly: true}))
-	return LoadErrors{ErrorCount: len(groups), Errors: groups, SettleMs: settleMs, State: s.pageState(ctx, contextID)}
+	le := LoadErrors{ErrorCount: len(groups), Errors: groups, SettleMs: settleMs, State: s.pageState(ctx, contextID)}
+	if p, err := s.probe(ctx, contextID); err == nil {
+		le.Findings = p.problems() // only what looks wrong: covered controls, flat canvases, ...
+	}
+	return le
 }
 
 // explainBiDiError adds a next step to Firefox errors that come from trying to
@@ -528,6 +533,33 @@ func explainBiDiError(err error) error {
 		return fmt.Errorf("%w\nhint: the selected tab is a privileged Firefox page (about:home, about:newtab, ...) that CLILK cannot script; open your dev server with 'clilk page open http://localhost:<port>'", err)
 	}
 	return err
+}
+
+type ProbeRequest struct {
+	Context string `json:"context,omitempty"`
+}
+
+func (s *BridgeServer) handleProbe(w http.ResponseWriter, r *http.Request) {
+	var req ProbeRequest
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	ctxID, err := s.resolveContext(r.Context(), req.Context)
+	if err != nil {
+		writeBridgeError(w, http.StatusNotFound, err)
+		return
+	}
+	res, err := s.probe(r.Context(), ctxID)
+	if err != nil {
+		var na *ErrNotAllowed
+		if errors.As(err, &na) {
+			writeBridgeError(w, http.StatusForbidden, err)
+		} else {
+			writeBridgeError(w, http.StatusBadGateway, err)
+		}
+		return
+	}
+	writeBridgeJSON(w, http.StatusOK, res)
 }
 
 func (s *BridgeServer) handleScreenshot(w http.ResponseWriter, r *http.Request) {

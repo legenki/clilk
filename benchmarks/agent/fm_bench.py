@@ -10,7 +10,7 @@ Conditions (same symptom, same prompt budget):
 
   source  project files, truncated to the budget ("the model reads the code")
   clilk   runtime evidence only: page load errors from Firefox (grouped),
-          dev server errors from devtap (whole traceback), clilk doctor issues
+          page state, page probe, dev server problems from devtap, doctor
   both    runtime evidence first, then project files in the remaining budget
 
 Scenarios: the six v1 diagnose tasks plus big-catalog, flag-state and
@@ -84,6 +84,7 @@ def runtime_evidence(sc, proj, root, url):
     try:
         opened = json.loads(run.clilk(proj, "page", "open", url, "--here", "--settle-ms", "1000", "--json",
                                       check=True, timeout=40).stdout)
+        probe = json.loads(run.clilk(proj, "page", "probe", "--json", timeout=30).stdout or "{}")
     finally:
         run.clilk(proj, "ctx", "detach", "browser", timeout=30)
 
@@ -103,6 +104,9 @@ def runtime_evidence(sc, proj, root, url):
         lines += [f"- sessionStorage {k} = {v}" for k, v in st.get("session_storage", [])]
         lines += [f"- service worker {s}" for s in st.get("service_workers", [])]
         lines += [f"- cache {c}" for c in st.get("caches", [])]
+
+    lines.append("Page probe (what a click would hit, overlays, canvas pixels):")
+    lines += [f"- {f}" for f in probe.get("findings", [])] or ["- nothing unusual"]
 
     # devtap folds each traceback into one problem: exception line + project frames
     problems = json.loads(run.clilk(proj, "devtap", "logs", "--errors", "--json").stdout or "{}").get("problems", [])

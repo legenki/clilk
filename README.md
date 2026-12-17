@@ -48,6 +48,7 @@ clilk mcp --print-config        # ready-to-paste JSON for your MCP client
 | `linked_page_console` | Console logs, JS exceptions and failed requests for the selected tab, grouped by problem (a 404 and Firefox's own warning about the same URL become one item) |
 | `linked_page_eval` | Evaluate JS in the selected tab (dev origins only, see Security) |
 | `linked_page_reload` | Reload (cache bypassed) and return the errors from the reload |
+| `linked_page_probe` | The page as text, for bugs without errors: covered or disabled controls, large overlays, canvas colours |
 | `linked_page_screenshot` | PNG returned as an MCP image block (dev origins only) |
 | `linked_page_diff` | Pixel diff of the live tab against a baseline, with bounding box |
 | `linked_status` | Project root, active profiles, link states, attached contexts |
@@ -86,6 +87,7 @@ clilk page title
 clilk page console [--errors] [--network] [--console] [--clear] [--raw]   # one line per problem; --raw for every entry
 clilk page eval "redraw()"
 clilk page reload [--ignore-cache] [--clear-console]      # prints errors from the reload
+clilk page probe                     # covered/disabled controls, overlays, canvas colours, as text
 clilk page screenshot [file.png]
 
 clilk page diff --save-baseline
