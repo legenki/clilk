@@ -117,13 +117,20 @@ const probeJS = `(() => {
     try { ctx = c.getContext('2d'); } catch (e) {}
     if (!ctx) { info.note = 'not a 2D canvas (WebGL or other): pixels not sampled'; canvases.push(info); continue; }
     try {
-      const px = ctx.getImageData(0, 0, c.width, c.height).data;
+      // one read for normal canvases; per-sample reads for huge ones (a 4K
+      // retina sketch would otherwise allocate ~130 MB on every open/reload)
+      const whole = c.width * c.height <= 4000000 ? ctx.getImageData(0, 0, c.width, c.height).data : null;
       const counts = new Map(), N = 32;
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
         const x = Math.min(c.width - 1, Math.floor((i + 0.5) * c.width / N));
         const y = Math.min(c.height - 1, Math.floor((j + 0.5) * c.height / N));
-        const off = (y * c.width + x) * 4;
-        const r = px[off], g = px[off + 1], b = px[off + 2], a = px[off + 3];
+        let r, g, b, a;
+        if (whole) {
+          const off = (y * c.width + x) * 4;
+          r = whole[off]; g = whole[off + 1]; b = whole[off + 2]; a = whole[off + 3];
+        } else {
+          [r, g, b, a] = ctx.getImageData(x, y, 1, 1).data;
+        }
         const key = (r >> 4) + ',' + (g >> 4) + ',' + (b >> 4) + ',' + (a >> 6);
         const hex = a < 8 ? 'transparent' : '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
         const e = counts.get(key) || { hex, n: 0 };

@@ -235,6 +235,8 @@ def main():
     ap.add_argument("--suite", choices=["synthetic", "real"], default="synthetic",
                     help="synthetic: v1 + v2 scenarios; real: bugs from a real project's history (scenarios-real/)")
     ap.add_argument("--report", action="store_true")
+    ap.add_argument("--regrade", action="store_true",
+                    help="re-apply the scenarios' current grading patterns to stored answers (keeps the old verdict)")
     args = ap.parse_args()
     global OUT, REPORT
     if args.suite == "real":
@@ -243,6 +245,25 @@ def main():
     OUT.mkdir(exist_ok=True)
     res_file = OUT / "results.jsonl"
     recs = [json.loads(l) for l in res_file.read_text().splitlines() if l.strip()] if res_file.exists() else []
+    if args.regrade:
+        run.SCENARIOS = run.SUITES["real"][0] if args.suite == "real" else run.SCENARIOS
+        scen = run.load_scenarios()
+        if args.suite != "real":
+            run.SCENARIOS = run.SUITES["v2"][0]
+            scen.update(run.load_scenarios())
+        changed = 0
+        for r in recs:
+            if r.get("not_reproduced") or r["scenario"] not in scen:
+                continue
+            new = run.grade(r.get("answer", ""), scen[r["scenario"]]["grade"])["correct"] and not r.get("error")
+            if new != r["correct"]:
+                r.setdefault("correct_before_regrade", r["correct"])
+                r["correct"] = new
+                changed += 1
+        res_file.write_text("".join(json.dumps(r) + "\n" for r in recs))
+        REPORT.write_text(render_report(recs))
+        print(f"Regraded: {changed} verdicts changed. Report: {REPORT}")
+        return
     if args.report:
         REPORT.write_text(render_report(recs))
         print(f"Wrote {REPORT}")

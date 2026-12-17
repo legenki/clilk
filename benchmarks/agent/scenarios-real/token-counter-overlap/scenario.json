@@ -26,12 +26,13 @@
   },
   "grade": {
     "all": [
-      "counter|badge"
+      "z-index|z index|bottom:? ?16|16 ?px|72 ?px|bottom offset|same (vertical )?(position|level|band|bottom|height)|both (are |use |have )?(position(ed)?:? ?)?fixed"
     ],
     "any": [
-      "bottom|z-index|fixed|overlap|nav|tab bar|72"
+      "counter|badge|tab bar|nav"
     ]
   },
   "truth": ".token-counter is position: fixed; bottom: 16px; right: 16px; z-index: 100, the same band as .floating-bottom-nav (fixed, bottom: 16px, z-index: 200), so the tab bar sits over the badge. Fixed in 387d253 by moving the badge to bottom: 72px.",
-  "viewport": "900x800"
+  "viewport": "900x800",
+  "grade_note": "Strict: the answer must name the cause, not restate the symptom or the error text."
 }

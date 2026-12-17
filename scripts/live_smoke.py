@@ -286,7 +286,7 @@ def main():
         init, tools, mcon, mshot = mcp_roundtrip(proj)
         names = [t["name"] for t in ((tools or {}).get("result") or {}).get("tools", [])]
         check("mcp initialize", bool(init) and "result" in init, short(json.dumps(init), 200))
-        check("mcp tools/list returns 16 tools", len(names) == 16, ", ".join(names))
+        check("mcp tools/list returns 17 tools", len(names) == 17, ", ".join(names))
         check("mcp linked_page_console sees errors",
               bool(mcon) and "missing.bin" in json.dumps(mcon), short(json.dumps(mcon), 200))
         has_img = bool(mshot) and any(c.get("type") == "image"
@@ -307,7 +307,8 @@ def main():
         check("guard: screenshot refused on non-dev tab", p.returncode != 0 and not bad.exists(),
               short(p.stderr or p.stdout, 200))
         p, _ = clilk(proj, "page", "console", "--json")
-        check("console still readable on non-dev tab", p.returncode == 0)
+        check("guard: console refused on non-dev tab", p.returncode != 0 and "refusing" in (p.stderr + p.stdout),
+              short(p.stderr or p.stdout, 160))
 
         # --- detach -----------------------------------------------------------
         p, _ = clilk(proj, "ctx", "detach", "browser", "--json")
