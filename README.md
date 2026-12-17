@@ -190,15 +190,15 @@ What this says:
 
 Limits (Claude runs): one model, 5 runs per cell, small and medium projects; the user's Claude Code plugins were active (same for all conditions). Per-run data: `benchmarks/agent/results-v2/`, report: `REPORT-v2.md`. An earlier diagnose-only suite (v1) showed the same pattern.
 
-**Small on-device model (Apple `fm`)** — no tool calling and a ~4k-token context, so the harness hands it one prompt with a 7000-character evidence budget (`fm_bench.py`, 9 scenarios × 3 conditions × 5 runs):
+**Small on-device model (Apple `fm`)** — no tool calling and a ~4k-token context, so the harness hands it one prompt with a 7000-character evidence budget (`fm_bench.py`, 9 scenarios × 3 conditions × 5 runs). We ran it three times while improving what CLILK reports (405 answers):
 
-| What `fm` sees | Correct diagnoses | Median prompt | Median latency |
-|---|---:|---:|---:|
-| Project files only | 5/45 (11%) | 1,335 chars | 3.3 s |
-| CLILK runtime evidence only (load errors, devtap traceback, doctor) | 17/45 (38%) | 341 chars | 1.4 s |
-| Runtime evidence + project files | 26/45 (58%) | 3,237 chars | 2.7 s |
+| What `fm` sees | Run 1 | Run 2 | Run 3 (current) | Median prompt, run 3 |
+|---|---:|---:|---:|---:|
+| Project files only | 5/45 | 5/45 | 6/45 | 1,335 chars |
+| CLILK runtime evidence only (load errors, devtap problems, page state, doctor) | 17/45 | 15/45 | 17/45 | 341 chars |
+| Runtime evidence + project files | 26/45 | 26/45 | 25/45 | 1,832 chars (run 1: 3,237) |
 
-For a small model the picture flips: runtime evidence is what makes the diagnosis possible — e.g. the 113-file storefront (0/5 from files, 5/5 with evidence: only 17 files fit the window, the load error names `toFixed`), a dangling symlink (0/5 → 5/5 via `doctor`), a missing env var (2/5 → 5/5 via the devtap traceback). It did not help where there is no error to report: the canvas sketch (0/15), the click-swallowing overlay (1/15), and the localStorage flag (1/15), which CLILK's evidence does not surface yet. Report: `REPORT-fm.md`.
+For a small model, runtime evidence is what makes the diagnosis possible: the 113-file storefront (0/5 from files — only 17 files fit — vs 5/5 with evidence that names `toFixed`), a dangling symlink (0/5 → 4–5/5 via `doctor`), a missing env var (2–4/5 → 5/5 combined). Folding tracebacks into problems cut the combined prompt by 43% at the same accuracy — but only after keeping the source line under each project frame: without `with open(os.environ["APP_CONFIG"])` the env-var scenario fell from 5/5 to 1/5 (run 2). Nothing helped where there is no error to report: the canvas sketch (0/15 per run) and the click-swallowing overlay. Reporting the localStorage feature flag (run 3) did not get `fm` to connect it to the bug (≤2/5). With 5 runs per cell, differences of one or two are noise. Data: `results-fm-v1/`, `results-fm-v2/`, `results-fm/`.
 
 `validate_scenarios.py` proves each check fails on the planted bug and passes on a reference fix.
 
