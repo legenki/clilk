@@ -174,11 +174,12 @@ func toolDefinitions() []ToolDefinition {
 		},
 		{
 			Name:        "linked_proc_logs",
-			Description: "Read buffered stdout/stderr logs from the supervised devtap/proc local dev server.",
+			Description: "Read buffered stdout/stderr logs from the supervised devtap/proc local dev server. With errors_only, returns problems: each Python traceback or Node stack trace folded into one item (exception line, project frames only, count of library frames dropped).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"errors_only":   map[string]any{"type": "boolean", "description": "Only return error-level log lines"},
+					"errors_only":   map[string]any{"type": "boolean", "description": "Only return errors, folded into problems"},
+					"raw":           map[string]any{"type": "boolean", "description": "With errors_only: return error lines one by one instead of problems"},
 					"since_restart": map[string]any{"type": "boolean", "description": "Only return logs from the current restart generation"},
 					"stream":        map[string]any{"type": "string", "description": "Filter by stdout or stderr"},
 					"limit":         map[string]any{"type": "integer", "description": "Max recent log entries (default 100)"},

@@ -81,6 +81,8 @@ type LoadErrors struct {
 	ErrorCount int            `json:"error_count"`
 	Errors     []ConsoleGroup `json:"errors,omitempty"`
 	SettleMs   int            `json:"settle_ms"`
+	// State is browser state outside the code (storage, service workers).
+	State *PageState `json:"state,omitempty"`
 }
 
 type BiDiClient struct {

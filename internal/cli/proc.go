@@ -153,6 +153,7 @@ func newProcLogsCmd(opts *rootOptions) *cobra.Command {
 	var sinceRestart bool
 	var limit int
 	var clear bool
+	var raw bool
 
 	cmd := &cobra.Command{
 		Use:   "logs",
@@ -175,6 +176,7 @@ func newProcLogsCmd(opts *rootOptions) *cobra.Command {
 				SinceRestart: sinceRestart,
 				Limit:        limit,
 				Clear:        clear,
+				Raw:          raw,
 			})
 			if err != nil {
 				return err
@@ -183,6 +185,29 @@ func newProcLogsCmd(opts *rootOptions) *cobra.Command {
 				return output.WriteJSON(cmd.OutOrStdout(), res)
 			}
 			out := cmd.OutOrStdout()
+			if res.Grouped {
+				if len(res.Problems) == 0 {
+					_, _ = fmt.Fprintln(out, "No errors in the dev server output.")
+					return nil
+				}
+				for _, p := range res.Problems {
+					times := ""
+					if p.Count > 1 {
+						times = fmt.Sprintf("  (x%d)", p.Count)
+					}
+					_, _ = fmt.Fprintf(out, "%s [%s] %s%s\n", p.FirstSeen.Local().Format("15:04:05"), p.Kind, p.Text, times)
+					if p.Context != "" {
+						_, _ = fmt.Fprintf(out, "    while: %s\n", p.Context)
+					}
+					for _, f := range p.Frames {
+						_, _ = fmt.Fprintf(out, "    at %s\n", f)
+					}
+					if p.OmittedFrames > 0 {
+						_, _ = fmt.Fprintf(out, "    (%d library frames omitted, --raw for all)\n", p.OmittedFrames)
+					}
+				}
+				return nil
+			}
 			if len(res.Entries) == 0 {
 				_, _ = fmt.Fprintln(out, "No matching log entries buffered.")
 				return nil
@@ -197,7 +222,8 @@ func newProcLogsCmd(opts *rootOptions) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&errorsOnly, "errors", false, "Show only error-level log lines")
+	cmd.Flags().BoolVar(&errorsOnly, "errors", false, "Show only errors, folded into problems (one per traceback / stack trace)")
+	cmd.Flags().BoolVar(&raw, "raw", false, "With --errors: show error lines one by one instead of problems")
 	cmd.Flags().StringVar(&stream, "stream", "", "Filter by stream: stdout or stderr")
 	cmd.Flags().BoolVar(&sinceRestart, "since-restart", false, "Show only logs from the current restart generation")
 	cmd.Flags().IntVar(&limit, "limit", 100, "Maximum number of recent lines to return (0 for all)")

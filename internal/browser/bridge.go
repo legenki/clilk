@@ -517,7 +517,7 @@ func (s *BridgeServer) loadErrors(ctx context.Context, contextID string, after u
 		}
 	}
 	groups := GroupEntries(s.buf.Query(contextID, ConsoleQueryOptions{AfterID: after, ErrorsOnly: true}))
-	return LoadErrors{ErrorCount: len(groups), Errors: groups, SettleMs: settleMs}
+	return LoadErrors{ErrorCount: len(groups), Errors: groups, SettleMs: settleMs, State: s.pageState(ctx, contextID)}
 }
 
 // explainBiDiError adds a next step to Firefox errors that come from trying to

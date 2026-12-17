@@ -96,13 +96,23 @@ def runtime_evidence(sc, proj, root, url):
     if not opened.get("errors"):
         lines.append("- none")
 
-    logs = json.loads(run.clilk(proj, "devtap", "logs", "--json").stdout or "{}").get("entries", [])
-    err_ids = [e["id"] for e in logs if e.get("level") == "error"]
+    st = opened.get("state") or {}
+    if st:
+        lines.append("Browser state for this page (outside the code):")
+        lines += [f"- localStorage {k} = {v}" for k, v in st.get("local_storage", [])]
+        lines += [f"- sessionStorage {k} = {v}" for k, v in st.get("session_storage", [])]
+        lines += [f"- service worker {s}" for s in st.get("service_workers", [])]
+        lines += [f"- cache {c}" for c in st.get("caches", [])]
+
+    # devtap folds each traceback into one problem: exception line + project frames
+    problems = json.loads(run.clilk(proj, "devtap", "logs", "--errors", "--json").stdout or "{}").get("problems", [])
     lines.append("Dev server: errors in its output:")
-    if err_ids:
-        block = [e["text"] for e in logs if err_ids[0] <= e["id"] <= err_ids[-1]]
-        lines += [f"  {t[:200]}" for t in block[-25:]]
-    else:
+    for pr in problems[-5:]:
+        lines.append(f"- [{pr['kind']}] {pr['text'][:200]}" + (f" (x{pr['count']})" if pr.get("count", 1) > 1 else ""))
+        if pr.get("context"):
+            lines.append(f"    while: {pr['context'][:150]}")
+        lines += [f"    at {f}" for f in pr.get("frames", [])[:6]]
+    if not problems:
         lines.append("- none")
 
     doc = json.loads(run.clilk(proj, "doctor", "--json").stdout or "{}")

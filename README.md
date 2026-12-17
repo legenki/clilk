@@ -41,7 +41,7 @@ clilk mcp --print-config        # ready-to-paste JSON for your MCP client
 | Tool | What it does |
 |---|---|
 | `linked_proc_status` | Is the dev server up, which PID, which port, which restart generation |
-| `linked_proc_logs` | Buffered stdout/stderr, optionally errors only or since the last restart |
+| `linked_proc_logs` | Buffered stdout/stderr; with `errors_only`, each traceback or stack trace folded into one problem (exception, project frames) |
 | `linked_proc_restart` | Clean process-group restart, optionally waiting for the port |
 | `linked_page_open` | Open a dev URL in a new tab (or the selected one), select it, and return the errors from the load |
 | `linked_page_tabs` / `linked_page_use` | List Firefox tabs, select one by index, active tab or URL match |
@@ -62,7 +62,7 @@ A typical agent loop is *edit → `linked_page_reload` (returns the new errors) 
 clilk devtap up --port 5173 --wait -- npm run dev
 # or configure contexts.proc in clilk.yaml and run: clilk devtap up --wait
 clilk devtap status
-clilk devtap logs --errors --since-restart
+clilk devtap logs --errors --since-restart   # one item per traceback/stack: exception + project frames
 clilk devtap restart --wait
 clilk devtap wait-port 5173 --timeout 15s
 clilk devtap down                    # kills the whole process group, no orphans
@@ -94,6 +94,8 @@ clilk page diff before.png after.png -o diff.png --json   # offline, no browser 
 
 clilk ctx detach browser             # ends the BiDi session, leaves Firefox open
 ```
+
+`page open` and `page reload` also report browser state that changes behaviour without being in the code: localStorage and sessionStorage keys (values of keys that look secret are hidden), service workers and caches.
 
 While attached, the bridge disables the browser cache for its session, like DevTools' "Disable cache": in a dev loop files change under the same URLs, and a stale page sends agents chasing ghosts. Set `contexts.browser.cache: default` to keep normal caching. `page open` and `page reload` wait for the load plus 500 ms (`--settle-ms`) and report the errors from that window.
 

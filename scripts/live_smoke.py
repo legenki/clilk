@@ -220,8 +220,13 @@ def main():
         p, ev = clilk(proj, "page", "eval", "tick()", "--json")
         check("eval tick()", bool(ev) and ev.get("ok"), short(p.stdout or p.stderr))
 
+        clilk(proj, "page", "eval", "localStorage.setItem('feature:new-grid', 'on'); localStorage.setItem('auth_token', 'secret-value'); true")
         p, rel = clilk(proj, "page", "reload", "--clear-console", "--json")
         check("reload --clear-console", p.returncode == 0, short(p.stdout or p.stderr))
+        ls = dict(map(tuple, ((rel or {}).get("state") or {}).get("local_storage", [])))
+        check("reload reports page state: flag visible, token hidden",
+              ls.get("feature:new-grid") == "on" and ls.get("auth_token") == "(hidden)", short(json.dumps(ls)))
+        clilk(proj, "page", "eval", "localStorage.clear(); true")
         time.sleep(1.5)
         p, con2 = clilk(proj, "page", "console", "--errors", "--json")
         check("console refills after reload", (con2 or {}).get("count", 0) >= 2,

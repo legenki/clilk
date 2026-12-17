@@ -19,13 +19,13 @@ type BrowserSnapshot struct {
 }
 
 type ProcSnapshot struct {
-	Running       bool            `json:"running"`
-	Command       string          `json:"command,omitempty"`
-	Port          int             `json:"port,omitempty"`
-	PortListening bool            `json:"port_listening,omitempty"`
-	Generation    int             `json:"generation"`
-	ErrorCount    int             `json:"error_count"`
-	RecentErrors  []proc.LogEntry `json:"recent_errors,omitempty"`
+	Running       bool              `json:"running"`
+	Command       string            `json:"command,omitempty"`
+	Port          int               `json:"port,omitempty"`
+	PortListening bool              `json:"port_listening,omitempty"`
+	Generation    int               `json:"generation"`
+	ErrorCount    int               `json:"error_count"`
+	RecentErrors  []proc.LogProblem `json:"recent_errors,omitempty"`
 }
 
 type ContextSnapshot struct {
@@ -89,7 +89,7 @@ func CollectSnapshotWithLimit(ctx context.Context, projectRoot string, consoleLi
 				ErrorCount:    pst.ErrorCount,
 			}
 			if logs, lerr := pClient.Logs(pctx, proc.LogQueryRequest{ErrorsOnly: true, SinceRestart: true, Limit: 15}); lerr == nil {
-				pSnap.RecentErrors = logs.Entries
+				pSnap.RecentErrors = logs.Problems
 			}
 			snap.Proc = pSnap
 		}

@@ -276,6 +276,7 @@ func newPageConsoleCmd(opts *rootOptions) *cobra.Command {
 }
 
 func printLoadErrors(out io.Writer, le browser.LoadErrors) {
+	defer printPageState(out, le.State)
 	if le.ErrorCount == 0 {
 		_, _ = fmt.Fprintf(out, "No errors during load (+%dms).\n", le.SettleMs)
 		return
@@ -290,6 +291,25 @@ func printLoadErrors(out io.Writer, le browser.LoadErrors) {
 		for _, r := range g.Related {
 			_, _ = fmt.Fprintf(out, "      related: %s\n", r)
 		}
+	}
+}
+
+func printPageState(out io.Writer, st *browser.PageState) {
+	if st == nil {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "Browser state for this page:")
+	for _, kv := range st.LocalStorage {
+		_, _ = fmt.Fprintf(out, "  localStorage   %s = %s\n", kv[0], kv[1])
+	}
+	for _, kv := range st.SessionStorage {
+		_, _ = fmt.Fprintf(out, "  sessionStorage %s = %s\n", kv[0], kv[1])
+	}
+	for _, sw := range st.ServiceWorkers {
+		_, _ = fmt.Fprintf(out, "  service worker %s\n", sw)
+	}
+	for _, c := range st.Caches {
+		_, _ = fmt.Fprintf(out, "  cache          %s\n", c)
 	}
 }
 

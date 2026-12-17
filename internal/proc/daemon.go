@@ -65,13 +65,18 @@ type LogQueryRequest struct {
 	SinceRestart bool   `json:"since_restart,omitempty"`
 	Limit        int    `json:"limit,omitempty"`
 	Clear        bool   `json:"clear,omitempty"`
+	// Raw returns error lines one by one instead of problems (tracebacks and
+	// stack traces folded into one item, library frames dropped).
+	Raw bool `json:"raw,omitempty"`
 }
 
 type LogsResponse struct {
-	Generation int        `json:"generation"`
-	Running    bool       `json:"running"`
-	Count      int        `json:"count"`
-	Entries    []LogEntry `json:"entries"`
+	Generation int          `json:"generation"`
+	Running    bool         `json:"running"`
+	Count      int          `json:"count"`
+	Grouped    bool         `json:"grouped,omitempty"`
+	Problems   []LogProblem `json:"problems,omitempty"`
+	Entries    []LogEntry   `json:"entries,omitempty"`
 }
 
 type RestartRequest struct {
@@ -398,6 +403,30 @@ func (d *Daemon) handleLogs(w http.ResponseWriter, r *http.Request) {
 	running := d.running
 	d.mu.Unlock()
 
+	if req.ErrorsOnly && !req.Raw {
+		// problems need the non-error lines too (traceback frames), so read the
+		// whole window and fold it
+		all := d.buf.Query(LogQueryOptions{
+			Stream:       req.Stream,
+			SinceRestart: req.SinceRestart,
+			Generation:   gen,
+			Clear:        req.Clear,
+		})
+		problems := ExtractProblems(all)
+		if req.Limit > 0 && len(problems) > req.Limit {
+			problems = problems[len(problems)-req.Limit:]
+		}
+		errCount := 0
+		for _, e := range all {
+			if e.Level == "error" {
+				errCount++
+			}
+		}
+		writeJSON(w, http.StatusOK, LogsResponse{
+			Generation: gen, Running: running, Count: errCount, Grouped: true, Problems: problems,
+		})
+		return
+	}
 	entries := d.buf.Query(LogQueryOptions{
 		ErrorsOnly:   req.ErrorsOnly,
 		Stream:       req.Stream,
