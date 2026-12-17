@@ -1,0 +1,134 @@
+Symptom reported by the user: The sketch should show a 10x10 grid of orange dots on a dark background with a soft vignette, but the canvas is a flat dark square. There are no errors in the console.
+
+Runtime evidence:
+Browser: page load errors (0):
+- none
+Dev server: errors in its output:
+- none
+Workspace check (clilk doctor):
+- no problems
+
+Project files: index.html, src/config.js, src/layers/background.js, src/layers/dots.js, src/layers/vignette.js, src/palette.js, src/renderer.js, src/sketch.js
+
+--- index.html ---
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Dot grid</title>
+<style>body { margin: 0; background: #0b0d12; display: grid; place-items: center; min-height: 100vh; } canvas { display: block; }</style>
+</head>
+<body><canvas id="sketch" width="600" height="600"></canvas>
+<script type="module" src="/src/sketch.js"></script></body></html>
+
+
+--- src/config.js ---
+export const config = {
+  size: 600,
+  cols: 10,
+  rows: 10,
+  margin: 60,
+  dotRadius: 18,
+  vignette: 0.55,
+};
+
+
+--- src/layers/background.js ---
+import { palette } from '../palette.js';
+
+export const background = {
+  name: 'background',
+  z: 0,
+  draw(ctx, { size }) {
+    ctx.fillStyle = palette.background;
+    ctx.fillRect(0, 0, size, size);
+  },
+};
+
+
+--- src/layers/dots.js ---
+import { palette } from '../palette.js';
+
+export const dots = {
+  name: 'dots',
+  z: 1,
+  draw(ctx, { size, cols, rows, margin, dotRadius }) {
+    const stepX = (size - margin * 2) / (cols - 1);
+    const stepY = (size - margin * 2) / (rows - 1);
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        const x = margin + i * stepX;
+        const y = margin + j * stepY;
+        const g = ctx.createRadialGradient(x - 5, y - 5, 2, x, y, dotRadius);
+        g.addColorStop(0, palette.dotHighlight);
+        g.addColorStop(1, palette.dot);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, dotRadius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  },
+};
+
+
+--- src/layers/vignette.js ---
+import { palette } from '../palette.js';
+
+export const vignette = {
+  name: 'vignette',
+  z: 2,
+  draw(ctx, { size, vignette: strength }) {
+    const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.25, size / 2, size / 2, size * 0.75);
+    g.addColorStop(0, `rgba(${palette.vignette}, 0)`);
+    g.addColorStop(1, `rgba(${palette.vignette}, ${strength})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  },
+};
+
+
+--- src/palette.js ---
+export const palette = {
+  background: '#141821',
+  dot: '#ff8a1f',
+  dotHighlight: '#ffc27a',
+  vignette: '0, 0, 0',
+};
+
+
+--- src/renderer.js ---
+// Draws layers back to front: lower z first, so higher z ends up on top.
+export function createRenderer(ctx, config) {
+  const layers = [];
+  return {
+    add(layer) {
+      layers.push(layer);
+      return this;
+    },
+    render() {
+      const ordered = [...layers].sort((a, b) => b.z - a.z);
+      for (const layer of ordered) {
+        ctx.save();
+        layer.draw(ctx, config);
+        ctx.restore();
+      }
+    },
+  };
+}
+
+
+--- src/sketch.js ---
+import { config } from './config.js';
+import { createRenderer } from './renderer.js';
+import { background } from './layers/background.js';
+import { dots } from './layers/dots.js';
+import { vignette } from './layers/vignette.js';
+
+const canvas = document.getElementById('sketch');
+const ctx = canvas.getContext('2d');
+
+const renderer = createRenderer(ctx, config)
+  .add(vignette)
+  .add(dots)
+  .add(background);
+
+requestAnimationFrame(() => renderer.render());
+

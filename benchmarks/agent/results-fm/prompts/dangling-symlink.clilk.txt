@@ -1,0 +1,10 @@
+Symptom reported by the user: The robot viewer page says 'could not load model'.
+
+Runtime evidence:
+Browser: page load errors (2):
+- [network_http 404] 404 File not found GET http://localhost:5180/assets/models/robot.json
+- [console] Error: model request failed: 404
+Dev server: errors in its output:
+- none
+Workspace check (clilk doctor):
+- [error] assets/models: broken symlink: target /var/folders/98/w77lv2zj59j8fp485gwc4pr80000gn/T/webapp-xt86xr5c/shared-models/robot-v3 does not exist or is inaccessible

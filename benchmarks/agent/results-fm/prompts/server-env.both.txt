@@ -1,0 +1,80 @@
+Symptom reported by the user: The dashboard shows 'Failed to load config'.
+
+Runtime evidence:
+Browser: page load errors (1):
+- [network_error] FETCH ERROR (NS_ERROR_NET_RESET): GET http://localhost:5180/api/config
+Dev server: errors in its output:
+      self.finish_request(request, client_address)
+      ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+      self.RequestHandlerClass(request, client_address, self)
+      ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 754, in __init__
+      super().__init__(*args, **kwargs)
+      ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+    File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+      self.handle()
+      ~~~~~~~~~~~^^
+    File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 474, in handle
+      self.handle_one_request()
+      ~~~~~~~~~~~~~~~~~~~~~~~^^
+    File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 462, in handle_one_request
+      method()
+      ~~~~~~^^
+    File "/private/var/folders/98/w77lv2zj59j8fp485gwc4pr80000gn/T/webapp-g0hh2xqx/project/server.py", line 15, in do_GET
+      body = json.dumps(load_config()).encode()
+                        ~~~~~~~~~~~^^
+    File "/private/var/folders/98/w77lv2zj59j8fp485gwc4pr80000gn/T/webapp-g0hh2xqx/project/server.py", line 8, in load_config
+      with open(os.environ["APP_CONFIG"]) as f:
+                ~~~~~~~~~~^^^^^^^^^^^^^^
+    File "<frozen os>", line 729, in __getitem__
+  KeyError: 'APP_CONFIG'
+Workspace check (clilk doctor):
+- no problems
+
+Project files: index.html, config.example.json, server.py
+
+--- index.html ---
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Dashboard</title></head>
+<body><h1>Dashboard</h1><p id="msg">loading…</p>
+<script>
+fetch('/api/config')
+  .then((r) => r.json())
+  .then((c) => { document.getElementById('msg').textContent = 'Theme: ' + c.theme; })
+  .catch(() => { document.getElementById('msg').textContent = 'Failed to load config'; });
+</script></body></html>
+
+
+--- config.example.json ---
+{"theme": "dark"}
+
+
+--- server.py ---
+import json
+import os
+import sys
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+
+def load_config():
+    with open(os.environ["APP_CONFIG"]) as f:
+        return json.load(f)
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/api/config":
+            body = json.dumps(load_config()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        super().do_GET()
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
+    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+

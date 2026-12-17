@@ -1,0 +1,264 @@
+Symptom reported by the user: The catalog page says '240 products' but only part of the list is shown; the rest of the products never appear.
+
+Runtime evidence:
+Browser: page load errors (1):
+- [javascript] TypeError: value.toFixed is not a function
+Dev server: errors in its output:
+- none
+Workspace check (clilk doctor):
+- no problems
+
+Project files: index.html, data/categories.json, data/products.json, src/components/add-button.js, src/components/avatar.js, src/components/banner.js, src/components/breadcrumbs.js, src/components/category-filter.js, src/components/chip.js, src/components/divider.js, src/components/empty-state.js, src/components/footer.js, src/components/header.js, src/components/icon.js, src/components/modal.js, src/components/newsletter.js, src/components/pagination.js, src/components/price-tag.js, src/components/product-card.js, src/components/rating.js, src/components/search-box.js, src/components/skeleton.js, src/components/sort-select.js, src/components/spinner.js, src/components/stock.js, src/components/tabs.js, src/components/toast.js, src/components/tooltip.js, src/lib/a11y/announce.js, src/lib/analytics/timing.js, src/lib/analytics/track.js, src/lib/api/products.js, src/lib/color/contrast.js, src/lib/color/hex.js, src/lib/currency/convert.js, src/lib/dom/clear.js, src/lib/dom/el.js, src/lib/filter/category.js, src/lib/filter/stock.js, src/lib/format/date.js, src/lib/format/percent.js, src/lib/format/plural.js, src/lib/format/price.js, src/lib/format/rating.js, src/lib/geo/distance.js, src/lib/geo/shipping.js, src/lib/math/discount.js, src/lib/math/round.js, src/lib/math/stats.js, src/lib/misc/badge-13.js, src/lib/misc/badge-14.js, src/lib/misc/badge-17.js, src/lib/misc/badge-18.js, src/lib/misc/badge-2.js, src/lib/misc/badge-24.js, src/lib/misc/badge-25.js, src/lib/misc/badge-28.js, src/lib/misc/badge-33.js, src/lib/misc/badge-34.js, src/lib/misc/badge-37.js …
+
+--- index.html ---
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Shop</title>
+<link rel="stylesheet" href="/styles/main.css"></head>
+<body><div id="sr-live" class="sr-only" aria-live="polite"></div><main id="app"></main>
+<script type="module" src="/src/main.js"></script></body></html>
+
+
+--- data/categories.json ---
+[
+ {
+  "slug": "home",
+  "title": "Home"
+ },
+ {
+  "slug": "office",
+  "title": "Office"
+ },
+ {
+  "slug": "kitchen",
+  "title": "Kitchen"
+ },
+ {
+  "slug": "decor",
+  "title": "Decor"
+ },
+ {
+  "slug": "textiles",
+  "title": "Textiles"
+ },
+ {
+  "slug": "audio",
+  "title": "Audio"
+ },
+ {
+  "slug": "stationery",
+  "title": "Stationery"
+ },
+ {
+  "slug": "outdoor",
+  "title": "Outdoor"
+ }
+]
+
+
+--- data/products.json ---
+[
+ {
+  "id": 1000,
+  "name": "Glass mug",
+  "category": "home",
+  "price": 25.39,
+  "rating": 4.9,
+  "stock": 74,
+  "discount": 0
+ },
+ {
+  "id": 1001,
+  "name": "Classic mug",
+  "category": "audio",
+  "price": 59.89,
+  "rating": 2.6,
+  "stock": 2,
+  "discount": 0
+ },
+ {
+  "id": 1002,
+  "name": "Amber bowl",
+  "category": "outdoor",
+  "price": 39.06,
+  "rating": 3.0,
+  "stock": 14,
+  "discount": 0
+ },
+ {
+  "id": 1003,
+  "name": "Cotton bowl",
+  "category": "decor",
+  "price": 19.24,
+  "rating": 3.9,
+  "stock": 59,
+  "discount": 0
+ },
+ {
+  "id": 1004,
+  "name": "Amber notebook",
+  "category": "home",
+  "price": 67.62,
+  "rating": 3.9,
+  "stock": 38,
+  "discount": 0.1
+ },
+ {
+  "id": 1005,
+  "name": "Oak pen",
+  "category": "decor",
+  "price": 158.69,
+  "rating": 3.0,
+  "stock": 67,
+  "discount": 0.2
+ },
+ {
+  "id": 1006,
+  "name": "Solid blanket",
+  "category": "office",
+  "price": 5.36,
+  "rating": 2.9,
+  "stock": 60,
+  "discount": 0.2
+ },
+ {
+  "id": 1007,
+  "name": "Steel poster",
+  "category": "home",
+  "price": 21.99,
+  "rating": 3.7,
+  "stock": 9,
+  "discount": 0.15
+ },
+ {
+  "id": 1008,
+  "name": "Mini tote",
+  "category": "home",
+  "price": 225.2,
+  "rating": 4.4,
+  "stock": 67,
+  "discount": 0
+ },
+ {
+  "id": 1009,
+  "name": "Bold candle",
+  "category": "home",
+  "price": 102.24,
+  "rating": 4.2,
+  "stock": 5,
+  "discount": 0
+ },
+ {
+  "id": 1010,
+  "name": "Soft tote",
+  "category": "textiles",
+  "price": 229.31,
+  "rating": 2.9,
+  "stock": 59,
+  "discount": 0
+ },
+ {
+  "id": 1011,
+  "name": "Slate shelf",
+  "category": "audio",
+  "price": 121.02,
+  "rating": 4.0,
+  "stock
+… (truncated)
+
+--- src/components/add-button.js ---
+import { el } from '../lib/dom/el.js';
+import { addToCart } from '../lib/store/cart.js';
+import { track } from '../lib/analytics/track.js';
+export const AddButton = (p) => el('button', { class: 'btn', onclick: () => { addToCart(p.id); track('add', { id: p.id }); } }, 'Add to cart');
+
+
+--- src/components/avatar.js ---
+import { el } from '../lib/dom/el.js';
+export function Avatar(props = {}) {
+  return el('div', { class: 'avatar' }, props.text || '');
+}
+
+
+--- src/components/banner.js ---
+import { el } from '../lib/dom/el.js';
+export function Banner(props = {}) {
+  return el('div', { class: 'banner' }, props.text || '');
+}
+
+
+--- src/components/breadcrumbs.js ---
+import { el } from '../lib/dom/el.js';
+export function Breadcrumbs(props = {}) {
+  return el('div', { class: 'breadcrumbs' }, props.text || '');
+}
+
+
+--- src/components/category-filter.js ---
+import { el } from '../lib/dom/el.js';
+export function CategoryFilter(props = {}) {
+  return el('div', { class: 'category-filter' }, props.text || '');
+}
+
+
+--- src/components/chip.js ---
+import { el } from '../lib/dom/el.js';
+export function Chip(props = {}) {
+  return el('div', { class: 'chip' }, props.text || '');
+}
+
+
+--- src/components/divider.js ---
+import { el } from '../lib/dom/el.js';
+export function Divider(props = {}) {
+  return el('div', { class: 'divider' }, props.text || '');
+}
+
+
+--- src/components/empty-state.js ---
+import { el } from '../lib/dom/el.js';
+export function EmptyState(props = {}) {
+  return el('div', { class: 'empty-state' }, props.text || '');
+}
+
+
+--- src/components/footer.js ---
+import { el } from '../lib/dom/el.js';
+export function Footer(props = {}) {
+  return el('div', { class: 'footer' }, props.text || '');
+}
+
+
+--- src/components/header.js ---
+import { el } from '../lib/dom/el.js';
+export function Header(props = {}) {
+  return el('div', { class: 'header' }, props.text || '');
+}
+
+
+--- src/components/icon.js ---
+import { el } from '../lib/dom/el.js';
+export function Icon(props = {}) {
+  return el('div', { class: 'icon' }, props.text || '');
+}
+
+
+--- src/components/modal.js ---
+import { el } from '../lib/dom/el.js';
+export function Modal(props = {}) {
+  return el('div', { class: 'modal' }, props.text || '');
+}
+
+
+--- src/components/newsletter.js ---
+import { el } from '../lib/dom/el.js';
+export function Newsletter(props = {}) {
+  return el('div', { class: 'newsletter' }, props.text || '');
+}
+
+
+--- src/components/pagination.js ---
+import { el } from '../lib/dom/el.js';
+export function Pagination(props = {}) {
+  return el('div', { class: 'pagination' }, props.text || '');
+}
+
