@@ -412,7 +412,7 @@ func (d *Daemon) handleLogs(w http.ResponseWriter, r *http.Request) {
 			Generation:   gen,
 			Clear:        req.Clear,
 		})
-		problems := ExtractProblems(all)
+		problems := ExtractProblems(all, d.cfg.Cwd, d.cfg.ProjectRoot)
 		if req.Limit > 0 && len(problems) > req.Limit {
 			problems = problems[len(problems)-req.Limit:]
 		}

@@ -45,7 +45,7 @@ KeyError: 'APP_CONFIG'
 ----------------------------------------`
 
 func TestExtractProblemsPythonTraceback(t *testing.T) {
-	ps := ExtractProblems(lines(ClassifyLogLevel, pyLog))
+	ps := ExtractProblems(lines(ClassifyLogLevel, pyLog), "/var/folders/xx/T/webapp-1/project")
 	if len(ps) != 1 {
 		t.Fatalf("expected one problem, got %d: %+v", len(ps), ps)
 	}
@@ -53,7 +53,8 @@ func TestExtractProblemsPythonTraceback(t *testing.T) {
 	if p.Kind != "traceback" || p.Text != "KeyError: 'APP_CONFIG'" || p.Count != 2 {
 		t.Fatalf("unexpected problem: %+v", p)
 	}
-	if len(p.Frames) != 2 || !strings.HasSuffix(p.Frames[1], "server.py:8 in load_config") {
+	if len(p.Frames) != 2 || p.Frames[1] != `server.py:8 in load_config: with open(os.environ["APP_CONFIG"]) as f:` ||
+		p.Frames[0] != "server.py:18 in do_GET: body = json.dumps(load_config()).encode()" {
 		t.Fatalf("expected only the two project frames, got %v", p.Frames)
 	}
 	if p.OmittedFrames != 3 || !strings.HasPrefix(p.Context, "Exception occurred during processing") {

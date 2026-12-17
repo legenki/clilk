@@ -49,7 +49,18 @@ func isDecoration(t string) bool {
 
 // ExtractProblems turns raw log lines into problems. It reads all lines (not
 // only error-level ones), because traceback frames are not error-level.
-func ExtractProblems(entries []LogEntry) []LogProblem {
+// Frame paths under one of roots are shown relative to it.
+func ExtractProblems(entries []LogEntry, roots ...string) []LogProblem {
+	rel := func(p string) string {
+		for _, r := range roots {
+			for _, pre := range []string{r, "/private" + r} {
+				if pre != "" && pre != "/private" && strings.HasPrefix(p, pre+"/") {
+					return strings.TrimPrefix(p, pre+"/")
+				}
+			}
+		}
+		return p
+	}
 	out := []LogProblem{}
 	index := map[string]int{}
 	add := func(p LogProblem, ids []uint64, first, last time.Time) {
@@ -85,7 +96,17 @@ func ExtractProblems(entries []LogEntry) []LogProblem {
 					if libraryPath(m[1]) {
 						p.OmittedFrames++
 					} else {
-						p.Frames = append(p.Frames, m[1]+":"+m[2]+" in "+m[3])
+						frame := rel(m[1]) + ":" + m[2] + " in " + m[3]
+						// keep the source line under a project frame: it often names
+						// the cause (in the fm benchmark, os.environ["APP_CONFIG"])
+						if j+1 < len(entries) {
+							code := entries[j+1].Text
+							if (strings.HasPrefix(code, " ") || strings.HasPrefix(code, "\t")) &&
+								!pyFrame.MatchString(code) && !isDecoration(code) {
+								frame += ": " + strings.TrimSpace(code)
+							}
+						}
+						p.Frames = append(p.Frames, frame)
 					}
 					continue
 				}
@@ -126,7 +147,7 @@ func ExtractProblems(entries []LogEntry) []LogProblem {
 					if fn == "" {
 						fn = "<anonymous>"
 					}
-					p.Frames = append(p.Frames, m[2]+":"+m[3]+" in "+fn)
+					p.Frames = append(p.Frames, rel(m[2])+":"+m[3]+" in "+fn)
 				}
 			}
 			add(p, ids, e.Timestamp, entries[j-1].Timestamp)
