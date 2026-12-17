@@ -8,4 +8,5 @@ __pycache__/
 !results-fm-v1/
 !results-fm-v2/
 !results-fm-v3/
-!results-fm-real/
+# real-project results hold prompts with that project's code: never commit them
+results-fm-real/
